@@ -17,6 +17,18 @@ from subprocess import PIPE, DEVNULL
 import sys
 import time
 import os
+import secrets as _secrets
+import hmac as _hmac
+
+# #114 : clé tirée à chaque démarrage du backend. Seul le client injecté dans
+# Discord la connaît : une page web ouverte dans un navigateur de la même
+# machine ne peut plus se brancher sur nos WebSockets locaux (contrôle de
+# Discord sur 65123, capture d'écran sur 65124).
+LOCAL_KEY = _secrets.token_urlsafe(24)
+
+
+def local_key_ok(request):
+    return _hmac.compare_digest(str(request.query.get("k", "")), LOCAL_KEY)
 
 from decky import logger, DECKY_PLUGIN_DIR, emit  # type: ignore
 from logging import INFO
@@ -28,6 +40,9 @@ from logging import INFO
 # invisible : les notifs perdues venaient du VIEUX _rpc_notification racine.
 sys.path.insert(0, str(Path(DECKY_PLUGIN_DIR) / "defaults"))
 sys.path.append(DECKY_PLUGIN_DIR)
+# Decky met déjà py_modules sur le chemin ; explicite pour les essais hors Decky.
+if str(Path(DECKY_PLUGIN_DIR) / "py_modules") not in sys.path:
+    sys.path.append(str(Path(DECKY_PLUGIN_DIR) / "py_modules"))
 
 # Linux (Gaming Mode) or Windows (Big Picture with the official Decky build).
 import host
@@ -197,7 +212,8 @@ async def _initialize_discord():
         webrtc_js = open(_wjs, "r", encoding="utf-8").read()
     except Exception:
         webrtc_js = ""
-    host_js = f'window.STEAMCORD_HOST = "{host.NAME}";\n'
+    host_js = (f'window.STEAMCORD_HOST = "{host.NAME}";\n'
+               f'window.STEAMCORD_WS_KEY = "{LOCAL_KEY}";\n')
     tab = await vesktop.get_discord_tab(host_js + webrtc_js + "\n" + client_js)
 
     Plugin.discord_tab = tab
@@ -760,9 +776,10 @@ class Plugin:
     cors = aiohttp_cors.setup(
         server,
         defaults={
-            "*": aiohttp_cors.ResourceOptions(
-                expose_headers="*", allow_headers="*", allow_credentials=True
-            )
+            origin: aiohttp_cors.ResourceOptions(
+                expose_headers=("Content-Type", "Content-Length", "Content-Range"),
+                allow_headers=("Range",), allow_methods=("GET",), allow_credentials=False
+            ) for origin in ("https://discord.com", "https://canary.discord.com", "https://ptb.discord.com")
         },
     )
     evt_handler = EventHandler()
@@ -876,6 +893,7 @@ class Plugin:
             "GST_VAAPI_ALL_DRIVERS": "1",
             "LIBVA_DRIVER_NAME": "radeonsi",
             "GST_PLUGIN_PATH": gst_plugins_dir + os.pathsep + os.environ.get("GST_PLUGIN_PATH", ""),
+            "STEAMCORD_WS_KEY": LOCAL_KEY,
         }
         # Réutilisé par le feeder webcam virtuelle (gst_camera.py).
         cls._gst_env = gst_env
@@ -986,8 +1004,9 @@ class Plugin:
             ]
         )
         cls.evt_handler.on_pov_chunk = cls._on_pov_chunk
-        for r in list(cls.server.router.routes())[:-1]:
-            cls.cors.add(r)
+        for r in list(cls.server.router.routes()):
+            if r.resource.canonical == "/clip":
+                cls.cors.add(r)
 
         cls.runner = AppRunner(cls.server, access_log=None)
         await cls.runner.setup()
@@ -1023,6 +1042,7 @@ class Plugin:
         if not host.WINDOWS:
             create_task(cls._audio_keepalive())
             create_task(cls._audio_routing_watcher())
+            create_task(cls._chat_mix_event_watcher())
             create_task(cls._screen_diag())
             create_task(cls._ga_boot_cleanup())
             # Lecteur clavier/souris du raccourci vocal — no-op tant qu'aucun binding
@@ -1094,7 +1114,7 @@ class Plugin:
         js = """(() => {
           try {
             let resumed = 0, states = [];
-            const me = Vencord.Webpack.findStore('MediaEngineStore')?.getMediaEngine?.();
+            const me = window.__scCompat?.store('MediaEngineStore')?.getMediaEngine?.();
             const ctxs = [];
             if (me?.audioContext) ctxs.push(me.audioContext);
             if (window.__sc_extra_ctx) ctxs.push(window.__sc_extra_ctx);
@@ -1270,6 +1290,8 @@ class Plugin:
 
     @classmethod
     async def _openkb(cls, request):
+        if not local_key_ok(request):
+            return Response(status=403, text="forbidden")
         await cls.shared_js_tab.ensure_open()
         await setOSK(cls.shared_js_tab, True)
         logger.info("Setting discord visibility to true")
@@ -1296,6 +1318,8 @@ class Plugin:
 
     @classmethod
     async def _voice_render(cls, request):
+        if not local_key_ok(request):
+            return Response(status=403, text="forbidden")
         # Chromium freezes WebRTC in the occluded (hidden) BrowserView, so the voice
         # connection stalls forever at DTLS_CONNECTING. Rendering the view (even 1×1)
         # un-backgrounds the renderer so the handshake completes. The JS calls this
@@ -1305,37 +1329,35 @@ class Plugin:
                 logger.warning("voice_render: SharedJSContext toujours absent "
                                "après 10s — BrowserView non dé-occultée")
                 return Response(text="OK")
-            await cls.shared_js_tab.ensure_open()
-            await cls.shared_js_tab.evaluate("""
-                try {
-                    window.DISCORD_TAB.m_browserView.SetBounds(0, 0, 1, 1);
-                    window.DISCORD_TAB.m_browserView.SetVisible(true);
-                } catch (e) {}
-            """)
+            from tab_utils.steam_view import set_voice_view
+            cls._steam_view_supported = await set_voice_view(cls.shared_js_tab, True)
         except Exception as e:
             logger.warning(f"voice_render failed: {e}")
         return Response(text="OK")
 
     @classmethod
     async def _voice_hide(cls, request):
+        if not local_key_ok(request):
+            return Response(status=403, text="forbidden")
         try:
             if cls.shared_js_tab is None:
                 return Response(text="OK")
-            await cls.shared_js_tab.ensure_open()
-            await cls.shared_js_tab.evaluate("""
-                try {
-                    window.DISCORD_TAB.m_browserView.SetVisible(false);
-                    window.DISCORD_TAB.m_browserView.SetBounds(0, 0, window.DISCORD_TAB.WIDTH, window.DISCORD_TAB.HEIGHT);
-                } catch (e) {}
-            """)
+            from tab_utils.steam_view import set_voice_view
+            cls._steam_view_supported = await set_voice_view(cls.shared_js_tab, False)
         except Exception as e:
             logger.warning(f"voice_hide failed: {e}")
         return Response(text="OK")
 
     @classmethod
     async def _websocket_handler(cls, request):
+        if not local_key_ok(request):
+            logger.warning("[ws] connexion refusée : clé locale absente ou fausse")
+            from aiohttp.web import Response as _Resp
+            return _Resp(status=403)
         logger.info("Received websocket connection!")
-        ws = WebSocketResponse(max_msg_size=0)
+        # #114 : plus de taille illimitée. 64 Mio couvrent largement les plus
+        # gros messages du client (captures et fragments vidéo en base64).
+        ws = WebSocketResponse(max_msg_size=64 * 1024 * 1024)
         await ws.prepare(request)
         # Re-pousser le Rich Presence (issue #11) au client fraîchement (re)connecté
         # — petit délai le temps que son écouteur de messages et les stores Flux
@@ -1888,6 +1910,21 @@ class Plugin:
         await cls.shared_js_tab.evaluate(f"window.STEAMCORD.connectWs()")
 
     @classmethod
+    async def open_external_link(cls, url):
+        import asyncio
+        from steamcord_lib import external_links
+        env = None
+        if not host.WINDOWS:
+            import vesktop
+            env = vesktop._user_env()
+            session = await vesktop._show_env()
+            for key in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_DATA_DIRS"):
+                if session.get(key):
+                    env[key] = session[key]
+            env.update(vesktop._steam_display_env())
+        return await asyncio.to_thread(external_links.open_link, url, env)
+
+    @classmethod
     async def get_state(cls):
         return cls.evt_handler.build_state_dict()
 
@@ -1919,7 +1956,7 @@ class Plugin:
         try:
             for stop in (cls.stop_game_audio, cls.stop_voice_overlay, cls.stop_pov_overlay):
                 try:
-                    await wait_for(stop(remember=False) if stop == cls.stop_voice_overlay else stop(), 5)
+                    await wait_for(stop(remember=False) if stop in (cls.stop_voice_overlay, cls.stop_pov_overlay) else stop(), 5)
                 except Exception:
                     logger.warning("[runtime] media cleanup failed; stopping Discord anyway")
             import vesktop
@@ -2355,18 +2392,18 @@ class Plugin:
     PW_WEDGE_ALERT_AFTER = 3
     _pw_wedge_misses = 0
 
+    _clip_tokens = {}
     _clip_index = {}
     # Copies mp4 temporaires, effacées au déchargement du plugin.
     _clip_tmp = set()
 
     @classmethod
     async def list_videos(cls):
-        from hashlib import sha1
         out = []
         cls._clip_index = {}
         # Clips Steam d'abord : c'est ce que les gens viennent d'enregistrer.
         for d, appid, size, mtime in _steam_clips():
-            tok = sha1(d.encode("utf-8", "replace")).hexdigest()[:16]
+            tok = cls._clip_tokens.setdefault(d, _secrets.token_urlsafe(24))
             cls._clip_index[tok] = d
             out.append({"token": tok, "name": os.path.basename(d), "size": size,
                         "mtime": int(mtime), "kind": "steam", "appid": appid,
@@ -2377,7 +2414,7 @@ class Plugin:
                         # sera assemblé puis compressé, pas refusé.
                         "will_convert": True})
         for full, name, size, mtime in _list_videos():
-            tok = sha1(full.encode("utf-8", "replace")).hexdigest()[:16]
+            tok = cls._clip_tokens.setdefault(full, _secrets.token_urlsafe(24))
             cls._clip_index[tok] = full
             out.append({"token": tok, "name": name, "size": size,
                         "mtime": int(mtime), "kind": "file", "appid": "",
@@ -2438,7 +2475,9 @@ class Plugin:
 
     @classmethod
     async def _serve_clip(cls, request):
-        from aiohttp.web import FileResponse, Response
+        if not local_key_ok(request):
+            return Response(status=403, text="forbidden")
+        from aiohttp.web import FileResponse
         tok = request.query.get("t", "")
         path = cls._clip_index.get(tok)
         if not path or not os.path.isfile(path):
@@ -2497,7 +2536,7 @@ class Plugin:
         send_name = _send_filename(entry, send_path)
         await cls.evt_handler.send_client(
             {"type": "$clip", "channel_id": channel_id,
-             "url": f"http://127.0.0.1:65123/clip?t={token}",
+             "url": f"http://127.0.0.1:65123/clip?t={token}&k={LOCAL_KEY}",
              "filename": send_name})
         return True
 
@@ -3092,7 +3131,8 @@ class Plugin:
     async def get_video_diagnostics(cls):
         report = await cls.evt_handler.api._store_access_request("$get_video_diagnostics")
         data = cls._diagnostic_system()
-        data.update(video=report, session=(await cls.get_share_env()).get("env"))
+        integrations = await cls.evt_handler.api._store_access_request("$get_integration_diagnostics")
+        data.update(video=report, integrations=integrations, steam_view=getattr(cls, "_steam_view_supported", None), session=(await cls.get_share_env()).get("env"))
         logger.info("[video-diagnostic] %s", dumps(data))
         return data
 
@@ -3706,11 +3746,60 @@ class Plugin:
                 elif cls._golive_bridge_mods:
                     await cls._golive_route_game(True)
                 # Nouveau flux (jeu lancé, appel rejoint) : il arrive à 100 %.
-                if cls._chat_mix != 50 or cls._mix_touched or cls._load_mix_apps():
+                if cls._chat_mix_wanted():
                     await cls._apply_chat_mix()
             except Exception:
                 pass
             await sleep(4)
+
+    @classmethod
+    def _chat_mix_wanted(cls):
+        return cls._chat_mix != 50 or bool(cls._mix_touched) or bool(cls._load_mix_apps())
+
+    @classmethod
+    async def _chat_mix_event_watcher(cls):
+        """Applique Chat Mix dès qu'un flux apparaît (#107).
+
+        Le sondage de _audio_routing_watcher passe toutes les 4 s : un nouveau
+        flux du jeu (son, réouverture de la sortie) jouait jusque-là à 100 %
+        avant d'être baissé, d'où un pic de volume bref. `pactl subscribe`
+        signale les créations et changements. Un flux déjà présent peut changer
+        de volume ou de sortie sans être recréé. Nos propres changements sont
+        sans effet supplémentaire : _apply_chat_mix ne réécrit pas sa cible."""
+        from asyncio import create_subprocess_exec, wait_for, TimeoutError as _TO
+        from asyncio.subprocess import PIPE as _PIPE
+        import vesktop
+        while True:
+            if not cls._chat_mix_wanted():
+                await sleep(4)
+                continue
+            proc = None
+            try:
+                proc = await create_subprocess_exec(
+                    "pactl", "subscribe", stdout=_PIPE, stderr=DEVNULL,
+                    env=dict(vesktop._user_env(), LC_ALL="C", LANG="C"))
+                while cls._chat_mix_wanted():
+                    try:
+                        line = await wait_for(proc.stdout.readline(), timeout=5)
+                    except _TO:
+                        continue
+                    if not line:
+                        break
+                    if b" on sink-input #" in line and (b"'new'" in line or b"'change'" in line):
+                        await cls._apply_chat_mix()
+            except Exception as e:
+                logger.warning(f"[chatmix] écoute PipeWire: {e!r}")
+            finally:
+                if proc and proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        await proc.wait()
+                    except Exception:
+                        pass
+            await sleep(2)
 
     # ── Équilibre Jeu ↔ Discord (ce que l'on entend) ─────────────────────────
     # Suggestion Reddit (r/steammachine, 29/09) : le curseur « chat / jeu » de la
@@ -3814,6 +3903,15 @@ class Plugin:
                 real = await cls._real_output_sink()
                 sinks = loads(await cls._pactl("list", "sinks", want_json=True) or "[]")
                 real_idx = next((str(x.get("index")) for x in sinks if x.get("name") == real), None)
+                # A failed/partial device snapshot is not an instruction to
+                # disable Chat Mix. Restoring every owned stream here briefly
+                # raised game volume until the next successful reconciliation.
+                if real_idx is None:
+                    if not getattr(cls, "_chat_mix_output_missing", False):
+                        logger.warning("[chatmix] output unavailable; preserving current stream volumes")
+                    cls._chat_mix_output_missing = True
+                    return
+                cls._chat_mix_output_missing = False
                 for line in (await cls._pactl("list", "short", "modules")).splitlines():
                     parts = line.split("\t")
                     if len(parts) >= 3:
@@ -6027,6 +6125,30 @@ class Plugin:
 
     # ── Relais vidéo inverse (voir le Go Live/cam des autres dans le QAM) ──
     @classmethod
+    async def set_video_foreground(cls, visible):
+        """Temporarily hide the external POV while a call/video surface is visible.
+
+        This changes presentation only: saved preferences and capture keep running.
+        A renewable lease restores the overlay if the frontend disappears.
+        """
+        import asyncio
+        if not isinstance(visible, bool) or host.WINDOWS:
+            return False
+        handle = getattr(cls, "_video_foreground_timer", None)
+        if handle:
+            handle.cancel()
+        cls._video_foreground = visible
+        cls._video_foreground_timer = None
+        if visible:
+            def expire():
+                cls._video_foreground = False
+                cls._video_foreground_timer = None
+                cls._write_overlay_state()
+            cls._video_foreground_timer = asyncio.get_running_loop().call_later(35, expire)
+        cls._write_overlay_state()
+        return True
+
+    @classmethod
     async def set_video_visibility(cls, user_ids, enabled):
         if not isinstance(user_ids, list) or not isinstance(enabled, bool):
             return False
@@ -6065,6 +6187,7 @@ class Plugin:
     _overlay_settings = None
     _overlay_caps_cache = None
     _voice_restore_channel = None
+    _pov_restore_channel = None
     _voice_ov_on = False
     _pov_ov_on = False
     _pov_users = set()          # users actuellement relayés (client MediaRecorder)
@@ -6073,7 +6196,7 @@ class Plugin:
     _pov_media_seen = set()      # diagnostic one-shot, jamais de user ID dans les logs
 
     POV_MAX = 4
-    POV_FEED_URL = "ws://127.0.0.1:65123/pov_feed"
+    POV_FEED_URL = f"ws://127.0.0.1:65123/pov_feed?k={LOCAL_KEY}"
 
     @classmethod
     def _overlay_dir(cls):
@@ -6134,8 +6257,9 @@ class Plugin:
         vc_channel = (state.get("vc") or {}).get("channel_id")
         if not vc_channel:
             cls._voice_restore_channel = None
+            cls._pov_restore_channel = None
             if cls._voice_ov_on or cls._pov_ov_on:
-                await cls.stop_pov_overlay()
+                await cls.stop_pov_overlay(remember=False)
                 await cls.stop_voice_overlay(remember=False)
             return
         if (not cls._voice_ov_on
@@ -6143,6 +6267,13 @@ class Plugin:
                 and cls._voice_restore_channel != vc_channel):
             cls._voice_restore_channel = vc_channel
             await cls.start_voice_overlay()
+        # #113 : le bouton POV reste activé d'un appel à l'autre et après un
+        # redémarrage, comme l'overlay vocal.
+        if (not cls._pov_ov_on
+                and cls._load_overlay_settings().get("pov", {}).get("enabled", False)
+                and cls._pov_restore_channel != vc_channel):
+            cls._pov_restore_channel = vc_channel
+            await cls.start_pov_overlay()
         if cls._overlay_running():
             cls._write_overlay_state(state)
             if cls._pov_ov_on:
@@ -6173,8 +6304,10 @@ class Plugin:
             # to the display name) | global (display name) | username (login).
             "names": "nick",
             **(voice if isinstance(voice, dict) else {})}
-        cls._overlay_settings.setdefault(
-            "pov", {"layout": "right", "opacity": 90, "scale": 100})
+        pov = cls._overlay_settings.get("pov")
+        cls._overlay_settings["pov"] = {
+            "layout": "right", "opacity": 90, "scale": 100, "show_names": True,
+            **(pov if isinstance(pov, dict) else {})}
         return cls._overlay_settings
 
     @classmethod
@@ -6220,24 +6353,35 @@ class Plugin:
         cls._ov_events = [e for e in cls._ov_events if now - e["ts"] < cls.OV_EVENT_MS + 1000][-6:]
         return cls._ov_events
 
+    # Name shown for each participant in the voice and POV overlays (setting
+    # `names`). "nick" follows Discord: server nickname, then display name,
+    # then username. "global" skips the server nickname; "username" shows the
+    # account name only.
+    OV_NAME_MODES = ("nick", "global", "username")
+
+    @staticmethod
+    def _overlay_name(user, mode):
+        login = user.get("username") or ""
+        if mode == "username":
+            return login
+        if mode != "global" and user.get("nick"):
+            return user["nick"]
+        return user.get("global_name") or login
+
     @classmethod
     def _write_overlay_state(cls, state=None):
         import json as _json
         try:
             st = state or cls.evt_handler.build_state_dict()
             vc = st.get("vc") or {}
+            s = cls._load_overlay_settings()
+            names = (s.get("voice") or {}).get("names")
             users = []
-            names = (cls._load_overlay_settings().get("voice") or {}).get("names")
             for u in vc.get("users") or []:
                 av = u.get("avatar")
-                login = u.get("username")
-                shown = (login if names == "username"
-                         else (u.get("global_name") or login) if names == "global"
-                         else (u.get("display_name") or login))
                 users.append({
                     "id": u.get("id"),
-                    # The overlay renderers draw this field as-is.
-                    "username": shown,
+                    "username": cls._overlay_name(u, names),
                     "avatar_url": (
                         f"https://cdn.discordapp.com/avatars/{u.get('id')}/{av}.webp?size=64"
                         if av else "https://cdn.discordapp.com/embed/avatars/0.png"),
@@ -6247,19 +6391,23 @@ class Plugin:
                     "is_live": bool(u.get("is_live")),
                     "is_watching_me": bool(u.get("is_watching_me")),
                 })
-            s = cls._load_overlay_settings()
             payload = {
                 "voice": {"enabled": cls._voice_ov_on, "settings": s.get("voice"), "users": users,
                           "events": cls._ov_track_members(users, vc.get("channel_id")),
                           "event_ms": cls.OV_EVENT_MS},
-                "pov": {"enabled": cls._pov_ov_on, "settings": s.get("pov"), "feed": cls.POV_FEED_URL},
+                "pov": {"enabled": cls._pov_ov_on and not getattr(cls, "_video_foreground", False), "settings": s.get("pov"), "feed": cls.POV_FEED_URL},
             }
             d = cls._overlay_dir()
             os.makedirs(d, exist_ok=True)
-            tmp = os.path.join(d, ".voice_state.tmp")
-            with open(tmp, "w", encoding="utf-8") as f:
-                _json.dump(payload, f)
-            os.replace(tmp, os.path.join(d, "voice_state.json"))
+            # The feed URL carries the session key: never leave it world-readable.
+            fd, tmp = tempfile.mkstemp(prefix=".voice_state-", dir=d)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    _json.dump(payload, f)
+                os.replace(tmp, os.path.join(d, "voice_state.json"))
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
         except Exception as e:
             logger.debug(f"[overlay] write state failed: {e!r}")
 
@@ -6362,6 +6510,8 @@ class Plugin:
     @classmethod
     @linux_only({"ok": False})
     async def set_voice_overlay_settings(cls, settings):
+        if "names" in (settings or {}) and settings["names"] not in cls.OV_NAME_MODES:
+            return {"ok": False}
         cur = cls._load_overlay_settings()
         cur["voice"] = {**cur.get("voice", {}), **(settings or {})}
         cls._save_overlay_settings()
@@ -6380,6 +6530,8 @@ class Plugin:
             logger.info("[overlay] POV refused: backend %s has no video decoder"
                         % caps.get("backend"))
             return {"ok": False, "reason": "pov_unsupported"}
+        cls._load_overlay_settings().setdefault("pov", {})["enabled"] = True
+        cls._save_overlay_settings()
         cls._pov_ov_on = True
         ok = await cls._ensure_overlay_window()
         if not ok:
@@ -6396,7 +6548,10 @@ class Plugin:
 
     @classmethod
     @linux_only({"ok": True})
-    async def stop_pov_overlay(cls):
+    async def stop_pov_overlay(cls, remember=True):
+        if remember:
+            cls._load_overlay_settings().setdefault("pov", {})["enabled"] = False
+            cls._save_overlay_settings()
         cls._pov_ov_on = False
         for uid in list(cls._pov_users):
             try:
@@ -6421,7 +6576,7 @@ class Plugin:
         cur["pov"] = {**cur.get("pov", {}), **(settings or {})}
         cls._save_overlay_settings()
         if cls._pov_ov_on and previous_source != cur["pov"].get("source", "auto"):
-            await cls.stop_pov_overlay()
+            await cls.stop_pov_overlay(remember=False)
             return {**await cls.start_pov_overlay(), "settings": cur["pov"]}
         if cls._overlay_running():
             cls._write_overlay_state()
@@ -6517,11 +6672,15 @@ class Plugin:
 
     @classmethod
     async def _pov_feed(cls, request):
+        if not local_key_ok(request):
+            return Response(status=403, text="forbidden")
         """WS binaire consommé par la fenêtre overlay (MSE ou GStreamer).
         À la connexion, on envoie d'abord l'init caché de chaque user actif
         pour que les fragments média qui suivent soient décodables."""
         from asyncio import Queue
-        ws = WebSocketResponse(max_msg_size=0)
+        # #114 : plus de taille illimitée. 64 Mio couvrent largement les plus
+        # gros messages du client (captures et fragments vidéo en base64).
+        ws = WebSocketResponse(max_msg_size=64 * 1024 * 1024)
         await ws.prepare(request)
         q = Queue()
         for uid in list(cls._pov_users):
@@ -6569,6 +6728,11 @@ class Plugin:
         #   se libère, et on rend la main immédiatement.
         from time import monotonic as _mono
         _t0 = _mono()
+        foreground_timer = getattr(cls, "_video_foreground_timer", None)
+        if foreground_timer:
+            foreground_timer.cancel()
+        cls._video_foreground_timer = None
+        cls._video_foreground = False
 
         # ⚠️ Budget TOTAL : le loader SIGKILL à 5 s. Des garde-fous mis bout à
         # bout (1+1+1+2+2+2) le dépassaient — mesuré : toujours 5,1 s. D'où des

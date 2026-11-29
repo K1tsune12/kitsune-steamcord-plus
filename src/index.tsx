@@ -1,3 +1,6 @@
+import { readUiPreference, sourceOrder, useUiPreference } from "./uiPreferences";
+import { readSteamPersona, getMainMenuWindow, resizeDiscordView, steamIntegrationStatus } from "./steamCompat";
+import { steamMenuStatus } from "./steamMenu";
 import { HostFeature, initHost, useHost, supports } from "./host";
 import {
   definePlugin,
@@ -42,8 +45,8 @@ class ContentErrorBoundary extends Component<{ children: any }, { hasError: bool
 }
 
 import { menuEntryEnabled, patchMenu, setMenuEntryEnabled } from "./patches/menuPatch";
-import { notify, installClickHook, uninstallClickHook, getNativeToasts, setNativeToasts, getStreamerMode, setStreamerMode, setLiveSource, StreamerMode, NotifSound, getNotifSound, setNotifSoundCache } from "./notify";
-import { ACCENT, DANGER, ONLINE, focusHalo, setVeilAlpha } from "./components/Styled";
+import { notify, disposeNotifications, installClickHook, uninstallClickHook, getNativeToasts, setNativeToasts, getStreamerMode, setStreamerMode, setLiveSource, StreamerMode, NotifSound, getNotifSound, setNotifSoundCache } from "./notify";
+import { ACCENT, DANGER, ONLINE, Notice, focusHalo, setVeilAlpha } from "./components/Styled";
 
 // Même contournement que dans VoiceChatViews : les types publiés par @decky/ui
 // pour SliderField ne décrivent pas `bottomSeparator`.
@@ -53,7 +56,7 @@ import { QamUiRoot, useQamUi } from "./qamUi";
 import { BackNavRoot, useBackHandler } from "./backNav";
 import { startVideoVisibility, stopVideoVisibility } from "./videoVisibility";
 import { initVideoRelay } from "./videoRelay";
-import { initKeepAwake, releaseKeepAwake, setKeepAwakeEnabled } from "./keepAwake";
+import { initKeepAwake, releaseKeepAwake, setKeepAwakeEnabled, setKeepAwakeReason } from "./keepAwake";
 import { DiscordExpandedModal } from "./components/DiscordExpanded";
 import { ChatFullscreenModal } from "./components/ChatFullscreen";
 import { openIncomingCall } from "./components/IncomingCall";
@@ -290,9 +293,14 @@ const setOpenTop = (v: OpenTop) => {
   try { localStorage.setItem(OPEN_TOP_KEY, v); } catch { }
   call("set_open_view", v, null).catch(() => {});
 };
+// Sans choix enregistré, le QAM s'ouvre sur le premier onglet de l'ordre
+// (MP par défaut, Serveurs avec « Serveurs d'abord ») — #120.
 const getOpenSrc = (): OpenSrc => {
-  try { return localStorage.getItem(OPEN_SRC_KEY) === "dms" ? "dms" : "servers"; }
-  catch { return "servers"; }
+  try {
+    const v = localStorage.getItem(OPEN_SRC_KEY);
+    if (v === "dms" || v === "servers") return v;
+  } catch { }
+  return sourceOrder(readUiPreference("servers_first"))[0];
 };
 const setOpenSrc = (v: OpenSrc) => {
   try { localStorage.setItem(OPEN_SRC_KEY, v); } catch { }
@@ -463,13 +471,7 @@ const setAutoSync = (v: boolean) => {
 
 // Lit le persona Steam local effectif (EPersonaState). Voir readSteam d'origine :
 // le vrai store est m_FriendsUIFriendStore (les anciens chemins renvoyaient undefined).
-const readSteamPersona = (): number | null => {
-  try {
-    const uifs: any = (window as any).friendStore?.m_FriendsUIFriendStore;
-    const st = uifs?.m_eUserPersonaState ?? uifs?.GetPersonaStatePreference?.();
-    return typeof st === "number" ? st : null;
-  } catch { return null; }
-};
+
 
 let currentDiscordStatus = "online";
 const statusListeners = new Set<(s: string) => void>();
@@ -1028,7 +1030,10 @@ const DiagnosticsSetting = ({ action, label, description }: { action: string; la
   return <>
     <SR><DialogButton disabled={busy} onClick={async () => {
       setBusy(true);
-      try { setReport(JSON.stringify(await call(action), null, 2)); }
+      try {
+        const backend: any = await call(action);
+        setReport(JSON.stringify({ ...backend, steam_integrations: steamIntegrationStatus(), steam_menu: steamMenuStatus() }, null, 2));
+      }
       catch (e) { setReport(errText(e)); }
       finally { setBusy(false); }
     }}>{label}</DialogButton></SR>
@@ -1376,12 +1381,7 @@ const ExpandedCallSlot = () => {
 
 // Window of Steam's main menu (Steam button / Alt+Tab), found through its
 // gamepad navigation tree: same technique as useQuickAccessVisible for the QAM.
-const getMainMenuWindow = (): Window | null => {
-  const nav: any = (window as any).FocusNavController;
-  const ctx = nav?.m_ActiveContext || nav?.m_LastActiveContext;
-  const tree = ctx?.m_rgGamepadNavigationTrees?.find((t: any) => (t.m_ID || t.id) === "MainNavMenuContainer");
-  return (tree?.Root?.Element || tree?.m_Root?.m_element)?.ownerDocument?.defaultView ?? null;
-};
+
 
 // Opens the expanded view from anywhere (QAM panel, Steam main menu).
 // Not exported: the rollup entry (exports: "default") only allows the default export.
@@ -1468,6 +1468,7 @@ const ContentBody = () => {
   const state = useSteamcordState();
   // Vue d'ouverture : réglable, « Vocal » + « Serveurs » par défaut (#43).
   const [topTab, setTopTab] = useState<"voice" | "text" | "config">(getOpenTop);
+  const [serversFirst] = useUiPreference("servers_first");
   const [srcTab, setSrcTab] = useState<"servers" | "dms">(getOpenSrc);
   // Copie backend : n'écrase la vue que si l'utilisateur n'a pas déjà changé
   // d'onglet entre le montage et la réponse.
@@ -1686,22 +1687,12 @@ const ContentBody = () => {
                 <EventsPanel />
                 {/* 2. Menu source (partagé) : Serveurs / MP */}
                 <TabRow>
-                  <TabBtn
-                    active={srcTab === "servers"} focused={tabFocus === "servers"}
-                    onClick={() => setSrcTab("servers")}
-                    onFocus={() => setTabFocus("servers")}
-                    onBlur={() => setTabFocus((f) => (f === "servers" ? null : f))}
-                  >
-                    <IcHome /> {t("tab_servers")}
-                  </TabBtn>
-                  <TabBtn
-                    active={srcTab === "dms"} focused={tabFocus === "dms"}
-                    onClick={() => setSrcTab("dms")}
-                    onFocus={() => setTabFocus("dms")}
-                    onBlur={() => setTabFocus((f) => (f === "dms" ? null : f))}
-                  >
-                    <IcUser /> {t("tab_dms")}
-                  </TabBtn>
+                  {sourceOrder(serversFirst).map(source => <TabBtn key={source}
+                    active={srcTab === source} focused={tabFocus === source}
+                    onClick={() => setSrcTab(source)} onFocus={() => setTabFocus(source)}
+                    onBlur={() => setTabFocus(f => f === source ? null : f)}>
+                    {source === "servers" ? <IcHome /> : <IcUser />} {t("tab_" + source)}
+                  </TabBtn>)}
                 </TabRow>
                 {/* Contenu = mode × source. La clé force un remontage propre au
                     changement de source (réinitialise la conversation ouverte).
@@ -2342,9 +2333,25 @@ const SETTINGS_GAPS = `.sc-settings > *${CTL} + *${CTL},
 
 // #86 : l'entrée « Steamcord » du menu principal Steam est facultative ;
 // le panneau d'accès rapide reste disponible quand elle est retirée.
+const LinkAndTabSettings = () => {
+  const [external, setExternal] = useUiPreference("external_links");
+  const [serversFirst, setServersFirst] = useUiPreference("servers_first");
+  return <>
+    <SR><ToggleField label={t("external_links")} description={t("external_links_desc")}
+      checked={external} onChange={setExternal} bottomSeparator="none" /></SR>
+    <SR><ToggleField label={t("servers_first")} description={t("servers_first_desc")}
+      checked={serversFirst} onChange={setServersFirst} bottomSeparator="none" /></SR>
+  </>;
+};
+
 const MenuEntryToggle = () => {
   const [on, setOn] = useState(menuEntryEnabled);
-  return (
+  const [integration, setIntegration] = useState(steamMenuStatus);
+  useEffect(() => {
+    const timer = setInterval(() => setIntegration(steamMenuStatus()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>
     <SR>
       <ToggleField
         label={t("menu_entry")}
@@ -2354,7 +2361,8 @@ const MenuEntryToggle = () => {
         bottomSeparator="none"
       />
     </SR>
-  );
+    {on && integration === "unavailable" && <SR><Notice tone="warn">{t("menu_unavailable")}</Notice></SR>}
+  </>;
 };
 
 // Réglages rangés par catégorie (demande utilisateur du 22/11 : une seule
@@ -2428,6 +2436,7 @@ const CfgCatContent = ({ cat }: { cat: CfgCat }) => {
       <CfgHead icon={<IcChat />}>{t("config_open_on")}</CfgHead>
       <OpenViewConfig />
       <MenuEntryToggle />
+      <LinkAndTabSettings />
       <hr />
       <CfgHead icon={<IcGear />}>{t("proxy_section")}</CfgHead>
       <ProxySection />
@@ -2672,7 +2681,10 @@ export default definePlugin(() => {
   installClickHook();
 
   // Mode streamer : notre Go Live est une source de live (voir notify.ts).
-  const onStateForStreamer = (st: any) => setLiveSource("steamcord-golive", !!st?.me?.is_live);
+  const onStateForStreamer = (st: any) => {
+    setLiveSource("steamcord-golive", !!st?.me?.is_live);
+    setKeepAwakeReason("share", !!st?.me?.is_live);
+  };
   addEventListener("state", onStateForStreamer);
   call("get_state").then(onStateForStreamer).catch(() => {});
 
@@ -2729,14 +2741,7 @@ export default definePlugin(() => {
           lastDisplayIsExternal = settings.bDisplayIsExternal;
           try {
             const bounds: any = await call("get_screen_bounds");
-            window.DISCORD_TAB.HEIGHT = bounds.height;
-            window.DISCORD_TAB.WIDTH = bounds.width;
-            window.DISCORD_TAB.m_browserView.SetBounds(
-              0,
-              0,
-              bounds.width,
-              bounds.height
-            );
+            resizeDiscordView(bounds.width, bounds.height);
           } catch {}
         }
       }
@@ -2753,6 +2758,7 @@ export default definePlugin(() => {
     content: <Suspense fallback={<div style={{ padding: 8 }}>{t("loading")}</div>}><ContentErrorBoundary><Content /></ContentErrorBoundary></Suspense>,
     icon: <FaDiscord />,
     onDismount() {
+      disposeNotifications();
       hostActive = false;
       stopVideoVisibility();
       unpatchMenu();

@@ -21,6 +21,7 @@ import shutil
 import ssl
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 import sys
 import zipfile
@@ -127,16 +128,16 @@ def _fetch_latest_blocking() -> dict:
         return {"tag": "", "url": "", "notes": ""}
 
     tag = rel.get("tag_name") or rel.get("name") or ""
-    # Prefer a .zip asset (the one produced by `decky plugin build`); fall back
-    # to the source zipball if no built asset is attached.
+    # Only install the built archive; a source zipball has neither the built
+    # frontend nor the release checksum contract.
     download_url = ""
     for asset in rel.get("assets", []):
         name = (asset.get("name") or "").lower()
-        if name.endswith(".zip"):
+        if name == "steamcord.zip":
             download_url = asset.get("browser_download_url", "")
             break
     if not download_url:
-        download_url = rel.get("zipball_url", "")
+        raise ValueError("release has no built Steamcord.zip asset")
     return {"tag": tag, "url": download_url, "notes": rel.get("body", "") or ""}
 
 
@@ -238,7 +239,72 @@ def _survey(root: Path, plugin_dir: Path):
     return hard, soft
 
 
+def _check_members(z: "zipfile.ZipFile") -> None:
+    """Refuse an archive with absolute paths, '..' or symbolic links (#114).
+
+    zipfile already neutralises the first two while extracting; refusing the
+    whole archive is clearer than installing a silently rewritten one."""
+    import stat
+    for info in z.infolist():
+        name = info.filename.replace("\\", "/")
+        parts = [p for p in name.split("/") if p]
+        if name.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
+            raise ValueError(f"unsafe path in update archive: {info.filename!r}")
+        if stat.S_ISLNK(info.external_attr >> 16):
+            raise ValueError(f"symbolic link in update archive: {info.filename!r}")
+
+
+def _rollback(saved, created) -> None:
+    for keep, dst in reversed(saved):
+        try:
+            _replace_file(keep, dst)
+        except Exception as e:
+            logger.error(f"[updater] rollback could not restore {dst}: {e}")
+    for dst in created:
+        try:
+            dst.unlink()
+        except OSError:
+            pass
+    logger.warning(f"[updater] update rolled back ({len(saved)} restored, {len(created)} removed)")
+
+
+def _require_release_asset(url: str) -> None:
+    from urllib.parse import urlsplit
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or parsed.netloc != "github.com"
+            or not parsed.path.startswith(f"/{GITHUB_REPO}/releases/download/")
+            or not parsed.path.endswith("/Steamcord.zip") or parsed.query or parsed.fragment):
+        raise ValueError("update must be an official Steamcord release asset")
+
+
+def _verify_checksum(url: str, zip_path: Path) -> None:
+    """Compare the archive with the `.sha256` published next to it (#114).
+
+    Refuse source archives, missing/malformed checksums and mismatches before
+    any installed file is replaced."""
+    import hashlib
+    _require_release_asset(url)
+    req = urllib.request.Request(url + ".sha256", headers={"User-Agent": _USER_AGENT})
+    try:
+        with _urlopen(req, timeout=15) as resp:
+            expected = resp.read(512).decode("ascii", "replace").split()[0].lower()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise ValueError("release checksum is missing; update refused") from e
+        raise
+    if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
+        raise ValueError("release checksum is malformed")
+    h = hashlib.sha256()
+    with open(zip_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if h.hexdigest() != expected:
+        raise ValueError("downloaded update does not match its published checksum")
+    logger.info("[updater] checksum verified")
+
+
 def _apply_blocking(url: str) -> None:
+    _require_release_asset(url)
     plugin_dir = Path(DECKY_PLUGIN_DIR)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -246,9 +312,11 @@ def _apply_blocking(url: str) -> None:
         req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
         with _urlopen(req, timeout=120) as resp, open(zip_path, "wb") as f:
             shutil.copyfileobj(resp, f)
+        _verify_checksum(url, zip_path)
 
         extract_dir = tmp / "x"
         with zipfile.ZipFile(zip_path) as z:
+            _check_members(z)
             z.extractall(extract_dir)
 
         root = _content_root(extract_dir)
@@ -266,16 +334,32 @@ def _apply_blocking(url: str) -> None:
                         + ", ".join(sorted(str(x) for x in soft)))
 
         # Overlay-copy onto the plugin dir (don't wipe — keeps settings/runtime files).
+        # #114 : every file we replace is saved first; if any write fails, the
+        # ones already written are put back and the new ones removed, so the
+        # plugin is never left half old, half new.
         skip = set(soft)
-        for src in root.rglob("*"):
-            rel = src.relative_to(root)
-            dst = plugin_dir / rel
-            if src.is_dir():
-                if _writable_as_us(dst) or dst.exists():
-                    dst.mkdir(parents=True, exist_ok=True)
-            elif rel not in skip:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                _replace_file(src, dst)
+        backup_dir = tmp / "backup"
+        saved, created = [], []
+        try:
+            for src in root.rglob("*"):
+                rel = src.relative_to(root)
+                dst = plugin_dir / rel
+                if src.is_dir():
+                    if _writable_as_us(dst) or dst.exists():
+                        dst.mkdir(parents=True, exist_ok=True)
+                elif rel not in skip:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    if dst.exists():
+                        keep = backup_dir / rel
+                        keep.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(dst, keep)
+                        saved.append((keep, dst))
+                    else:
+                        created.append(dst)
+                    _replace_file(src, dst)
+        except Exception:
+            _rollback(saved, created)
+            raise
 
         # One recursive pass to heal any SELinux mislabeling left by a root-run
         # install (chown fixes ownership but never touches this MAC-layer label).

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.0 - 2026-11-29
+
+Brings in Steamcord 1.48.1 to 1.48.5.
+
+### New
+
+- DMs come before Servers in the Quick Access panel and in the expanded view. A **Servers first** switch in General puts Servers back on the left.
+- **Open links in the external browser** (General) now works in Game Mode: it opens the browser set as default on the desktop instead of Steam's own.
+- **Show names** for the POV tiles in the in-game overlays.
+
+### Changes
+
+- Server nicknames: Steamcord now ships the same feature the Plus edition introduced. The two are merged into one: the nickname is looked up in the server's member list and, as before, read from the voice state too, so it shows up in more cases. The **Names** choice (server nickname, display name or username) stays under In-game overlays ▸ voice overlay.
+- Português (Brasil): about 140 strings that were still in European Portuguese (ecrã, câmara, utilizador, guardar…) are now in Brazilian Portuguese.
+
+### Fixes (from Steamcord)
+
+- Chat Mix keeps the mixed volume when a device snapshot misses the output, and reacts sooner to game audio changes.
+- Fullscreen video and the video grid fill the screen instead of inheriting the Steam modal offset.
+- Discord stores are recovered when Vencord's finder fails, so the server list and voice states load; the Steam menu keeps its focus.
+- Stay awake also covers sharing your own stream, and automatic sleep is held too.
+- Local services are hardened: session keys on local routes, private overlay state files.
+
+### Updates
+
+- The in-plugin updater now only installs the built release archive and checks its SHA-256 checksum, published next to it as `Steamcord.zip.sha256`.
+
 ## 1.1.0 — 2026-11-24
 
 Brings in Steamcord 1.47.0 and 1.48.0.
