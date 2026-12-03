@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.1 - 2026-12-03
+
+Brings in Steamcord 1.48.6 to 1.48.8.
+
+### Changes
+
+- Screen sharing that was never configured now defaults to **720p at 30 FPS** instead of 1080p60, which costs much less CPU to encode. A quality you saved before is kept, and higher qualities stay available in Video settings. It applies from the next share.
+- Video diagnostics also report the hardware-encoding preference and codec encoding capabilities, without account or device identifiers.
+
+### Fixes (from Steamcord)
+
+- Microphone after Desktop Mode: going to Desktop Mode during a call and coming back could leave Discord listening to the speakers instead of your microphone. Back in Game Mode, Steamcord now checks for this for a few seconds and applies the same repair as **Reload audio devices**. Nothing is moved during a Go Live or a game sound share.
+- Fullscreen video closes when you leave or change calls, when the person stops sharing that screen or camera, or when Discord is turned off. The grid closes after its last stream stops. A short backend reconnection no longer closes a live view.
+- POV restores in the in-game overlays ignore late frames and events from the previous connection or decoder, so a quick hide and show no longer mixes the old stream into the new one.
+- Invalid quality changes no longer partly change the stored setting before being rejected.
+
 ## 1.2.0 - 2026-11-29
 
 Brings in Steamcord 1.48.1 to 1.48.5.

@@ -1758,10 +1758,12 @@ class Plugin:
                     cls._stream_settings = _load(f)
             except Exception:
                 cls._stream_settings = {}
+        if not isinstance(cls._stream_settings, dict):
+            cls._stream_settings = {}
         if cls._stream_settings.get("resolution") not in cls._STREAM_RES:
-            cls._stream_settings["resolution"] = "1080"
+            cls._stream_settings["resolution"] = "720"
         if cls._stream_settings.get("frameRate") not in cls._STREAM_FPS:
-            cls._stream_settings["frameRate"] = "60"
+            cls._stream_settings["frameRate"] = "30"
         return cls._stream_settings
 
     @classmethod
@@ -1801,7 +1803,7 @@ class Plugin:
     @classmethod
     async def set_stream_prefs(cls, resolution=None, frameRate=None):
         from json import dump as _dump
-        cfg = cls._load_stream_settings()
+        cfg = dict(cls._load_stream_settings())
         if resolution is not None:
             if resolution not in cls._STREAM_RES:
                 return {"ok": False, "error": f"résolution inconnue: {resolution}"}
@@ -1817,6 +1819,7 @@ class Plugin:
         except Exception as e:
             logger.warning(f"save {cls._STREAM_CFG} failed: {e!r}")
             return {"ok": False, "error": str(e)}
+        cls._stream_settings = cfg
         await cls.apply_stream_prefs()
         return {"ok": True, **cfg}
 
@@ -5822,14 +5825,65 @@ class Plugin:
         Le watchdog voit alors « Discord has died » et rappelle initialize(),
         qui attend le retour en mode Jeu avant de relancer et réinjecter."""
         import vesktop
+        was_desktop = _desktop_session()
         while True:
             await sleep(5)
             try:
-                if cls._vesktop_desktop_off() and _desktop_session() and await vesktop.is_up():
+                desktop = _desktop_session()
+                if was_desktop and not desktop:
+                    create_task(cls._repair_mic_after_desktop())
+                was_desktop = desktop
+                if cls._vesktop_desktop_off() and desktop and await vesktop.is_up():
                     logger.info("[desktop-off] mode Bureau détecté : arrêt de Vesktop")
                     await vesktop.kill_for_recovery("[desktop-off]")
             except Exception as e:
                 logger.warning(f"[desktop-off] {e!r}")
+
+    @classmethod
+    async def _mic_on_monitor(cls):
+        """True si la voix de Discord écoute un `.monitor` (le son qui sort des
+        haut-parleurs) alors qu'un vrai micro existe : défaut système retombé
+        sur un monitor, ou capture vocale de Vesktop restée sur un monitor."""
+        from json import loads
+        sources = loads(await cls._pactl("list", "sources", want_json=True) or "[]")
+        if not cls._real_capture_source(sources):
+            return False
+        names = {s.get("index"): str(s.get("name", "")) for s in sources}
+        bad = lambda n: n.endswith(".monitor") and "steamcord_" not in n
+        if bad((await cls._pactl("get-default-source")).strip()):
+            return True
+        for so in loads(await cls._pactl("list", "source-outputs", want_json=True) or "[]"):
+            if (cls._is_vesktop_stream(so) and not cls._is_golive_capture_output(so)
+                    and bad(names.get(so.get("source"), ""))):
+                return True
+        return False
+
+    @classmethod
+    async def _repair_mic_after_desktop(cls):
+        """#127 : après un passage en mode Bureau pendant un appel, le micro
+        de Discord pouvait capter le son de l'interface au retour en mode Jeu.
+        Si c'est le cas, même réparation que le bouton « Recharger les
+        périphériques audio » (#48), qui ne fait rien pendant un Go Live ou un
+        partage du son du jeu."""
+        # Device enumeration after a session transition is asynchronous. A
+        # single check at four seconds missed microphones appearing later.
+        for attempt in range(6):
+            await sleep(2)
+            if _desktop_session():
+                return
+            live = bool(getattr(getattr(getattr(cls, "evt_handler", None), "me", None), "is_live", False))
+            if (getattr(cls, "_ga_active", False) or live
+                    or getattr(cls, "_golive_silence_restore", None) is not None):
+                continue  # Never reopen or reroute an active broadcast capture.
+            try:
+                if not await cls._mic_on_monitor():
+                    continue
+                report = await cls.reload_audio_devices()
+                logger.info(f"[audio] réparation après le mode Bureau : {report}")
+                if not report.get("busy"):
+                    return
+            except Exception as e:
+                logger.warning(f"[audio] réparation après le mode Bureau KO: {e!r}")
 
     @classmethod
     async def set_voice_gamescope_only(cls, gamescope_only=True):
