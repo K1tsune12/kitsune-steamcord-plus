@@ -143,6 +143,7 @@ const isFsNearBottom = (list: HTMLElement | null) => !list || -list.scrollTop < 
 export function ChatView({ channelId, channelName, isDm, onClosed, embedded, focusMessageId }:
   { channelId: string; channelName: string; isDm: boolean; onClosed?: () => void; embedded?: boolean; focusMessageId?: string }) {
   const myId = useSteamcordState()?.me?.id;
+  useEffect(() => { if (myId) void call("visit_conversation", channelId).catch(() => {}); }, [channelId, myId]);
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -701,7 +702,7 @@ export function ChatView({ channelId, channelName, isDm, onClosed, embedded, foc
             <span style={{ flex: 1, opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               ↩ {t("replying_to", { name: replyTarget.author })}
             </span>
-            <ChipBtn onClick={() => setReplyTarget(null)}>✕</ChipBtn>
+            <ChipBtn label={t("a11y_cancel_reply")} onClick={() => setReplyTarget(null)}>✕</ChipBtn>
           </div>
         )}
 

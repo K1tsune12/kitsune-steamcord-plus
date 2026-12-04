@@ -1,8 +1,13 @@
 # Changelog
 
-## 1.2.1 - 2026-12-03
+## 1.3.0 - 2026-12-04
 
-Brings in Steamcord 1.48.6 to 1.48.8.
+Brings in Steamcord 1.48.6 to 1.49.1.
+
+### New
+
+- **Conversations**: recent and favorite chats (DMs, group DMs, server channels and threads) in the expanded view's sidebar and in the Quick Access Text tab. DM pins are reused; server favorites and recent visits are kept per Discord account, without message contents.
+- Screen readers get names and on/off states for the icon-only controls: mute, deafen, leave call, status, settings, refresh, screenshot, fullscreen and, in the Plus edition, the power button.
 
 ### Changes
 
@@ -15,6 +20,15 @@ Brings in Steamcord 1.48.6 to 1.48.8.
 - Fullscreen video closes when you leave or change calls, when the person stops sharing that screen or camera, or when Discord is turned off. The grid closes after its last stream stops. A short backend reconnection no longer closes a live view.
 - POV restores in the in-game overlays ignore late frames and events from the previous connection or decoder, so a quick hide and show no longer mixes the old stream into the new one.
 - Invalid quality changes no longer partly change the stored setting before being rejected.
+- Changing your Discord status works like Discord's own status menu, and Steamcord only shows the new status once Discord confirms it. If it doesn't, you get an error instead of a wrong status.
+- Notifications start with the default avatar and switch to the sender's picture only once it has loaded, so missing pictures (Clyde's, for example) no longer show up broken.
+- Opening the Steam menu or the Quick Access Menu over fullscreen video shows Steam's top and bottom bars again, without stopping the video.
+
+### Plus edition
+
+- The Conversations button shows once in the Quick Access Text tab; upstream 1.49.1 drew it twice.
+- The screen-reader name of a fullscreen tile uses the same server nickname shown on screen.
+- Português (Brasil) covers the new Conversations, status and accessibility strings.
 
 ## 1.2.0 - 2026-11-29
 

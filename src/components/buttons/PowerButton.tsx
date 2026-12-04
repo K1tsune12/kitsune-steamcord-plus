@@ -42,15 +42,15 @@ export function PowerButton() {
 
   if (!DialogButton) {
     return (
-      <button onClick={askTurnOff} title={t("discord_runtime_off")} {...fh}
+      <button aria-label={t("discord_runtime_off")} onClick={askTurnOff} title={t("discord_runtime_off")} {...fh}
         style={{ ...style, border: "none", cursor: "pointer" }}>
-        <FaPowerOff size={px(20)} />
+        <FaPowerOff aria-hidden="true" focusable="false" size={px(20)} />
       </button>
     );
   }
   return (
-    <DialogButton noFocusRing onClick={askTurnOff} style={style} {...fh}>
-      <FaPowerOff size={px(20)} />
+    <DialogButton aria-label={t("discord_runtime_off")} noFocusRing onClick={askTurnOff} style={style} {...fh}>
+      <FaPowerOff aria-hidden="true" focusable="false" size={px(20)} />
     </DialogButton>
   );
 }

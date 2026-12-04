@@ -1,3 +1,4 @@
+import { ConversationShortcutsLauncher } from "./components/ConversationShortcuts";
 import { readUiPreference, sourceOrder, useUiPreference } from "./uiPreferences";
 import { readSteamPersona, getMainMenuWindow, resizeDiscordView, steamIntegrationStatus } from "./steamCompat";
 import { steamMenuStatus } from "./steamMenu";
@@ -187,7 +188,7 @@ const BtnTab = DialogButton as any;
 // règle sous la rangée (voir TabRow), inactifs éteints. Le soulignement est un
 // boxShadow interne, donc il faut le composer à la main avec le halo de focus
 // (focusHalo écrit boxShadow) au lieu de laisser le spread l'écraser.
-const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, children }: any) => {
+const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, label, children }: any) => {
   const { px } = useQamUi();
   const halo = focusHalo(ACCENT, focused);
   const shadow = [
@@ -195,7 +196,7 @@ const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, children 
     focused ? `0 0 0 2px #fff, 0 0 8px 1px ${ACCENT}` : "",
   ].filter(Boolean).join(", ") || "none";
   return (
-  <BtnTab noFocusRing
+  <BtnTab role="tab" aria-selected={!!active} aria-label={label} noFocusRing
     onClick={onClick}
     onFocus={onFocus}
     onBlur={onBlur}
@@ -226,7 +227,7 @@ const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, children 
 // ferme la barre et donne au soulignement de l'onglet actif quelque chose à
 // interrompre.
 const TabRow = ({ children }: any) => (
-  <Focusable
+  <Focusable role="tablist"
     flow-children="row"
     style={{
       display: "flex", gap: 4, marginBottom: 6, width: "100%", boxSizing: "border-box",
@@ -476,9 +477,15 @@ const setAutoSync = (v: boolean) => {
 let currentDiscordStatus = "online";
 const statusListeners = new Set<(s: string) => void>();
 const applyDiscordStatus = async (id: string) => {
-  currentDiscordStatus = id;
-  statusListeners.forEach((fn) => { try { fn(id); } catch { } });
-  try { await call("set_discord_status", id); } catch (e) { console.error("[Steamcord] set_discord_status", e); }
+  try {
+    const result = await call<[string], { status?: string }>("set_discord_status", id);
+    if (result?.status !== id) throw new Error("Discord status update was not confirmed");
+    currentDiscordStatus = result.status;
+    statusListeners.forEach((fn) => { try { fn(result.status!); } catch { } });
+  } catch (e) {
+    console.error("[Steamcord] set_discord_status", e);
+    notify({ title: "Steamcord", body: t("status_update_failed") });
+  }
 };
 
 let _statusLastSteam: number | null = null;
@@ -531,7 +538,7 @@ const ExpandDiscordBtn = ({ onClick }: { onClick: () => void }) => {
       onClick={onClick}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      title={t("open_discord_full")}
+      title={t("open_discord_full")} aria-label={t("open_discord_full")}
       style={{
         width: s, minWidth: s, minHeight: s, padding: 0, margin: 0, flexShrink: 0,
         display: "flex", alignItems: "center", justifyContent: "center",
@@ -559,7 +566,6 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
 
   const pick = async (id: string) => {
     if (getAutoSync()) setAutoSync(false); // prise de contrôle manuelle
-    setCurrent(id);
     setOpen(false);
     await applyDiscordStatus(id);
   };
@@ -572,7 +578,7 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
     <div>
       {/* Pseudo à gauche, icône de la vue agrandie tout à droite (D-pad →). */}
       <Focusable flow-children="row" style={{ display: "flex", alignItems: "stretch", gap: px(6) }}>
-      <BtnTab noFocusRing
+      <BtnTab aria-expanded={open} aria-label={`${me?.global_name || me?.username || "Discord"} · ${t("a11y_status_" + cur.id)} · ${t("a11y_change_status")}`} noFocusRing
         onClick={() => setOpen((o) => !o)}
         onFocus={() => setFocused("name")}
         onBlur={() => setFocused((f) => (f === "name" ? null : f))}
@@ -601,8 +607,8 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
         </div>
         <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: px(14), fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{me?.global_name || me?.username}</span>
         {/* Statut courant (icône) à droite du pseudo. */}
-        <span style={{ fontSize: px(16) }}><IcStatus id={cur.id} color={cur.color} size={px(16)} /></span>
-        <span style={{ opacity: 0.4, fontSize: px(12) }}>{open ? "▲" : "▼"}</span>
+        <span aria-hidden="true" style={{ fontSize: px(16) }}><IcStatus id={cur.id} color={cur.color} size={px(16)} /></span>
+        <span aria-hidden="true" style={{ opacity: 0.4, fontSize: px(12) }}>{open ? "▲" : "▼"}</span>
       </BtnTab>
       {onExpand && <ExpandDiscordBtn onClick={onExpand} />}
       </Focusable>
@@ -615,7 +621,7 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
             const selected = current === s.id;
             const isF = focused === s.id;
             return (
-              <BtnTab noFocusRing
+              <BtnTab aria-label={t("a11y_status_" + s.id)} aria-pressed={selected} noFocusRing
                 key={s.id}
                 onClick={() => pick(s.id)}
                 onFocus={() => setFocused(s.id)}
@@ -1618,7 +1624,7 @@ const ContentBody = () => {
               >
                 <IcChat /> {t("tab_text")}
               </TabBtn>
-              <TabBtn
+              <TabBtn label={t("xv_settings")}
                 active={topTab === "config"} focused={tabFocus === "top-config"}
                 onClick={() => setTopTab("config")}
                 onFocus={() => setTabFocus("top-config")}
@@ -1669,6 +1675,7 @@ const ContentBody = () => {
               // ── Vue navigation (Vocal hors-appel/parcourir OU Textuel) ──
               <>
                 {/* En appel : revenir à la vue de l'appel sans raccrocher. */}
+                {topTab === "text" && <ConversationShortcutsLauncher />}
                 {topTab === "voice" && inCall && (
                   <div style={{ marginBottom: 6 }}>
                     <WideBtn
