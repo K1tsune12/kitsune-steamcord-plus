@@ -1399,6 +1399,9 @@ class Plugin:
                     "channel_id": notification.get("channel_id", ""),
                     "channel_name": notification.get("channel_name", ""),
                     "message_id": notification.get("message_id", ""),
+                    # #137 : sans l'auteur du partage, le frontend ne pose pas
+                    # d'action de clic sur « a commencé un stream ».
+                    "user_id": notification.get("user_id", ""),
                 }
             )
             # payload (json.dumps ASCII) est une expression JS valide telle quelle.
@@ -2059,7 +2062,14 @@ class Plugin:
 
     @classmethod
     async def enable_ptt(cls, enabled):
-        await cls.evt_handler.send_client({"type": "$setptt", "enabled": enabled})
+        try:
+            await cls.evt_handler.send_client({"type": "$setptt", "enabled": enabled})
+        except Exception as e:
+            # Plus: best-effort re-assertion; no client yet is not an error.
+            if "discord_reconnecting" in str(e):
+                return False
+            raise
+        return True
 
     # Rich Presence (issue #11) : mémorisé pour re-pousser à chaque (re)connexion
     # du client (Vesktop redémarre à la bascule Bureau↔gamemode et une activité
@@ -3127,6 +3137,19 @@ class Plugin:
     @classmethod
     async def play_soundboard_sound(cls, sound_id, source_guild_id=None):
         return await cls.evt_handler.api.play_soundboard_sound(sound_id, source_guild_id)
+
+    @classmethod
+    async def get_stream_mute(cls, user_id):
+        if not isinstance(user_id, str) or not user_id.isascii() or not user_id.isdigit() or len(user_id) > 24:
+            raise ValueError("Invalid stream user")
+        return await cls.evt_handler.api._store_access_request("$get_stream_mute", id=user_id)
+
+    @classmethod
+    async def set_stream_mute(cls, user_id, muted):
+        if (not isinstance(user_id, str) or not user_id.isascii() or not user_id.isdigit()
+                or len(user_id) > 24 or not isinstance(muted, bool)):
+            raise ValueError("Invalid stream mute request")
+        return await cls.evt_handler.api._store_access_request("$set_stream_mute", id=user_id, muted=muted)
 
     @classmethod
     async def get_local_mute(cls, user_id):
@@ -6236,6 +6259,32 @@ class Plugin:
         return True
 
     @classmethod
+    async def set_overlay_menu_visible(cls, visible):
+        """Hide POV presentation during Steam menus, independently of video views.
+
+        Only a renewable presentation flag changes. Recorders, call, saved
+        preference and voice overlay are untouched. A lost frontend expires.
+        """
+        import asyncio
+        if not isinstance(visible, bool) or host.WINDOWS:
+            return False
+        handle = getattr(cls, "_overlay_menu_timer", None)
+        if handle:
+            handle.cancel()
+        changed = getattr(cls, "_overlay_menu_visible", False) != visible
+        cls._overlay_menu_visible = visible
+        cls._overlay_menu_timer = None
+        if visible:
+            def expire():
+                cls._overlay_menu_visible = False
+                cls._overlay_menu_timer = None
+                cls._write_overlay_state()
+            cls._overlay_menu_timer = asyncio.get_running_loop().call_later(35, expire)
+        if changed:
+            cls._write_overlay_state()
+        return True
+
+    @classmethod
     async def set_video_visibility(cls, user_ids, enabled):
         if not isinstance(user_ids, list) or not isinstance(enabled, bool):
             return False
@@ -6243,10 +6292,45 @@ class Plugin:
                                      or not uid.isdigit() or not 1 <= len(uid) <= 24
                                      for uid in user_ids):
             return False
-        await cls.evt_handler.send_client({"type": "$VIDEO_VISIBILITY",
-                                          "userIds": list(dict.fromkeys(user_ids)),
-                                          "enabled": enabled})
+        try:
+            await cls.evt_handler.send_client({"type": "$VIDEO_VISIBILITY",
+                                              "userIds": list(dict.fromkeys(user_ids)),
+                                              "enabled": enabled})
+        except Exception as e:
+            # Plus: the frontend republishes every 15 s, so with Discord off or
+            # reconnecting this used to log a loader traceback each time.
+            if "discord_reconnecting" in str(e):
+                return False
+            raise
         return True
+
+    @classmethod
+    async def video_notification_target(cls, channel_id, user_id, kind):
+        """Revalidate an old notification against Discord before offering a join."""
+        h = cls.evt_handler
+        if not h.logged_in or not channel_id or not user_id or user_id == h.me.id or kind not in ("stream_start", "camera_start"):
+            return {"available": False}
+        states = await h.api.get_voice_states(channel_id)
+        field = "video" if kind == "camera_start" else "live"
+        available = isinstance(states, list) and any(
+            isinstance(v, dict) and v.get("userId") == user_id and v.get(field)
+            for v in states)
+        return {"available": bool(available), "current_channel": h.vc_channel_id}
+
+    @classmethod
+    async def join_video_notification(cls, channel_id, user_id, kind, expected_channel):
+        target = await cls.video_notification_target(channel_id, user_id, kind)
+        if not target["available"]:
+            return {"status": "ended"}
+        channel = await cls.evt_handler.api.get_channel(channel_id)
+        # Do not silently leave a call joined after the confirmation was opened.
+        if cls.evt_handler.vc_channel_id != expected_channel:
+            return {"status": "changed"}
+        if not isinstance(channel, dict) or channel.get("type") not in (1, 2, 3, 13):
+            return {"status": "ended"}
+        if expected_channel != channel_id:
+            await cls.evt_handler.api.join_vc(channel_id, channel.get("guild_id"))
+        return {"status": "ok"}
 
     @classmethod
     async def watch_video(cls, user_id):
@@ -6478,11 +6562,13 @@ class Plugin:
                     "is_live": bool(u.get("is_live")),
                     "is_watching_me": bool(u.get("is_watching_me")),
                 })
+            pov_hidden = (getattr(cls, "_video_foreground", False)
+                          or getattr(cls, "_overlay_menu_visible", False))
             payload = {
                 "voice": {"enabled": cls._voice_ov_on, "settings": s.get("voice"), "users": users,
                           "events": cls._ov_track_members(users, vc.get("channel_id")),
                           "event_ms": cls.OV_EVENT_MS},
-                "pov": {"enabled": cls._pov_ov_on and not getattr(cls, "_video_foreground", False), "settings": s.get("pov"), "feed": cls.POV_FEED_URL},
+                "pov": {"enabled": cls._pov_ov_on and not pov_hidden, "settings": s.get("pov"), "feed": cls.POV_FEED_URL},
             }
             d = cls._overlay_dir()
             os.makedirs(d, exist_ok=True)
@@ -6820,6 +6906,11 @@ class Plugin:
             foreground_timer.cancel()
         cls._video_foreground_timer = None
         cls._video_foreground = False
+        menu_timer = getattr(cls, "_overlay_menu_timer", None)
+        if menu_timer:
+            menu_timer.cancel()
+        cls._overlay_menu_timer = None
+        cls._overlay_menu_visible = False
 
         # ⚠️ Budget TOTAL : le loader SIGKILL à 5 s. Des garde-fous mis bout à
         # bout (1+1+1+2+2+2) le dépassaient — mesuré : toujours 5,1 s. D'où des

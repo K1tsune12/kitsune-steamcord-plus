@@ -1757,6 +1757,30 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                     result = a === 0 ? 0 : (a < 100 ? Math.pow(a / 100, 1 / 2.8) : (20 * Math.log10(a / 100) / 6 + 1)) * 100;
                                     break;
                                 }
+                                // BEGIN STREAM MUTE COMMANDS
+                                case "$get_stream_mute":
+                                case "$set_stream_mute": {
+                                    const media = window.__scCompat.store("MediaEngineStore");
+                                    if (typeof media?.isLocalMute !== "function")
+                                        throw new Error("Discord stream audio unavailable");
+                                    if (data.type === "$set_stream_mute") {
+                                        if (typeof data.muted !== "boolean")
+                                            throw new Error("Invalid stream mute state");
+                                        if (media.isLocalMute(data.id, "stream") !== data.muted) {
+                                            const action = window.__scCompat.props("toggleLocalMute");
+                                            if (typeof action?.toggleLocalMute !== "function")
+                                                throw new Error("Discord stream audio action unavailable");
+                                            action.toggleLocalMute(data.id, "stream");
+                                        }
+                                    }
+                                    const muted = media.isLocalMute(data.id, "stream");
+                                    if (typeof muted !== "boolean" ||
+                                        (data.type === "$set_stream_mute" && muted !== data.muted))
+                                        throw new Error("Discord stream audio change was not confirmed");
+                                    result = { muted };
+                                    break;
+                                }
+                                // END STREAM MUTE COMMANDS
                                 case "$get_local_mute": {
                                     // Mute LOCAL (côté client seulement : on ne les entend plus, eux ne le savent pas).
                                     const MES = window.__scCompat.store("MediaEngineStore");
@@ -2528,6 +2552,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         mute: vs.mute || vs.selfMute || false,
                                         deaf: vs.deaf || vs.selfDeaf || false,
                                         video: vs.selfVideo || false,
+                                        live: vs.selfStream || false,
                                         ...window.__sc_names(vs.userId, data.id),
                                     }));
                                     break;
@@ -3501,6 +3526,22 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 // n'émet STREAM_START qu'au DÉMARRAGE : un stream lancé avant notre
                 // connexion serait manqué. On diffe l'ensemble des streams actifs et on
                 // émet STREAM_START/STOP synthétiques sur changement (clé = call/guild:…:ownerId).
+                // BEGIN STREAM STOP EVIDENCE
+                // #128 : le débounce de 3 relevés (~6 s) protège des registres
+                // vidés un instant (#5), mais retardait la fermeture du plein
+                // écran quand l'ami coupait VRAIMENT son partage. Les voice states
+                // font foi : propriétaire présent sans selfStream, ou parti d'un
+                // salon dont on voit encore les autres → arrêt immédiat. Store
+                // vide (reconnexion) → inconnu, on garde le débounce.
+                window.__sc_streamStopConfirmed = (key, states) => {
+                    const parts = String(key || "").split(":");
+                    if (parts.length < 3 || !states || typeof states !== "object") return false;
+                    const owner = parts[parts.length - 1];
+                    if (!owner || !Object.keys(states).length) return false;
+                    const st = states[owner];
+                    return st ? !st.selfStream : true;
+                };
+                // END STREAM STOP EVIDENCE
                 let steamcordStreamKeys = new Set();
                 const steamcordStreamMisses = new Map(); // key -> polls consécutifs où le stream manque
                 setInterval(() => {
@@ -3535,7 +3576,13 @@ window.Vencord.Plugins.plugins.Steamcord = {
                         for (const key of steamcordStreamKeys) {
                             if (now.has(key)) continue;
                             const miss = (steamcordStreamMisses.get(key) || 0) + 1;
-                            if (miss >= 3) {
+                            let confirmed = false;
+                            try {
+                                const ch = key.split(":").slice(-2, -1)[0];
+                                confirmed = window.__sc_streamStopConfirmed(key,
+                                    window.__scCompat.store("VoiceStateStore")?.getVoiceStatesForChannel?.(ch));
+                            } catch (_) {}
+                            if (confirmed || miss >= 3) {
                                 steamcordStreamMisses.delete(key);
                                 window.STEAMCORD_WS.send(JSON.stringify({ type: "STREAM_STOP", streamKey: key }));
                             } else {

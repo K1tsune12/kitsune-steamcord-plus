@@ -1,3 +1,4 @@
+import { startPovMenuVisibility, stopPovMenuVisibility } from "./povMenuVisibility";
 import { ConversationShortcutsLauncher } from "./components/ConversationShortcuts";
 import { readUiPreference, sourceOrder, useUiPreference } from "./uiPreferences";
 import { readSteamPersona, getMainMenuWindow, resizeDiscordView, steamIntegrationStatus } from "./steamCompat";
@@ -61,6 +62,7 @@ import { initKeepAwake, releaseKeepAwake, setKeepAwakeEnabled, setKeepAwakeReaso
 import { DiscordExpandedModal } from "./components/DiscordExpanded";
 import { ChatFullscreenModal } from "./components/ChatFullscreen";
 import { openIncomingCall } from "./components/IncomingCall";
+import { openStreamNotification } from "./components/StreamNotification";
 import { EventsPanel } from "./components/EventsPanel";
 import { openCaptchaSolver } from "./components/CaptchaSolver";
 import { AccountsSection } from "./components/Accounts";
@@ -2506,7 +2508,7 @@ export default definePlugin(() => {
     .catch(() => {});
 
   window.STEAMCORD = {
-    dispatchNotification: (payload: { title: string; body: string; kind?: string; icon?: string; channel_id?: string; channel_name?: string; message_id?: string }) => {
+    dispatchNotification: (payload: { title: string; body: string; kind?: string; user_id?: string; icon?: string; channel_id?: string; channel_name?: string; message_id?: string }) => {
       console.log("Dispatching Steamcord notification: ", payload);
       // #25 — filtrage des notifications pendant qu'un jeu tourne. Il se fait
       // ICI et pas dans le backend : seul le contexte Steam sait qu'un jeu est
@@ -2552,6 +2554,8 @@ export default definePlugin(() => {
           sender: payload.body || "Discord",
           avatar: payload.icon,
           dm: true,
+          onClick: payload.user_id && payload.channel_id
+            ? () => openStreamNotification({ user_id: payload.user_id!, channel_id: payload.channel_id!, kind: payload.kind!, body: payload.body }) : undefined,
         });
       } else if (payload.kind === "plugin") {
         // Notif émise par le plugin lui-même (mise à jour disponible, erreurs) :
@@ -2676,6 +2680,7 @@ export default definePlugin(() => {
   // Réception vidéo (voir le Go Live/cam des autres dans leur bloc).
   initVideoRelay();
   startVideoVisibility();
+  startPovMenuVisibility();
   // Préférence + filet de restauration si une session précédente est morte
   // en plein visionnage (délai d'économiseur laissé à 0).
   let hostActive = true;
@@ -2768,6 +2773,7 @@ export default definePlugin(() => {
       disposeNotifications();
       hostActive = false;
       stopVideoVisibility();
+      stopPovMenuVisibility();
       unpatchMenu();
       routerHook.removeRoute("/discord");
       uninstallClickHook();

@@ -24,6 +24,15 @@ class VisibilityAPI(unittest.IsolatedAsyncioTestCase):
         p = self.make_plugin()
         self.assertTrue(await p.set_video_visibility([], False))
         p.evt_handler.send_client.assert_awaited_once_with({'type': '$VIDEO_VISIBILITY', 'userIds': [], 'enabled': False})
+    async def test_discord_off_is_not_an_error(self):
+        p = self.make_plugin()
+        p.evt_handler.send_client = AsyncMock(side_effect=Exception('discord_reconnecting'))
+        self.assertFalse(await p.set_video_visibility(['123'], True))
+    async def test_other_failures_still_raise(self):
+        p = self.make_plugin()
+        p.evt_handler.send_client = AsyncMock(side_effect=RuntimeError('boom'))
+        with self.assertRaisesRegex(RuntimeError, 'boom'):
+            await p.set_video_visibility(['123'], True)
     async def test_invalid_payloads_never_reach_discord(self):
         for ids, enabled in [(None, True), ('123', True), (['12x'], True), (['１２３'], True), (['1'*25], True), ([''], True), (['123']*65, True), (['123'], 1)]:
             with self.subTest(ids=type(ids).__name__, enabled=enabled):
