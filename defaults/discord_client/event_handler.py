@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 
 
 class EventHandler:
+    _QUIET_EVENTS = frozenset({"SPEAKING", "TYPING_START", "VOICE_STATE_UPDATES",
+                               "STREAM_VIEWERS", "$MIC_WEBRTC", "$VIDEO_WEBRTC"})
+
     def __init__(self) -> None:
         self.event_handlers = {
             "LOADED": self._loaded,
@@ -237,7 +240,12 @@ class EventHandler:
             return
         if data["type"] in self.event_handlers:
             callback = self.event_handlers[data["type"]]
-            logger.info(f"Handling event: {data['type']}")
+            # Plus: high-frequency events (several per second in a call) go to
+            # debug; they filled the plugin log with thousands of lines an hour.
+            if data["type"] in self._QUIET_EVENTS:
+                logger.debug(f"Handling event: {data['type']}")
+            else:
+                logger.info(f"Handling event: {data['type']}")
             #print(dumps(data, indent=2)+"\n\n")
         else:
             return
@@ -267,7 +275,13 @@ class EventHandler:
             return
         # CONNECTION_OPEN itself proves that Discord is loaded. Publish it
         # before optional audio/settings RPCs, which can wait on a busy client.
-        duplicate = self.logged_in and self.me.id == user_data["id"]
+        # Plus: a duplicate is the same user on the SAME client connection (the
+        # re-handshake). A restarted Vesktop opens a new websocket, and its
+        # login must still run on_logged_in to re-assert mic and stream prefs.
+        ws = getattr(self, "ws", None)
+        duplicate = (self.logged_in and self.me.id == user_data["id"]
+                     and getattr(self, "_login_ws", None) is ws)
+        self._login_ws = ws
         self.loaded = True
         self.logged_in = True
         self._qr_scanned = False
@@ -653,7 +667,8 @@ class EventHandler:
         if icon and not icon.startswith("http"):
             icon = f"https://cdn.discordapp.com/avatars/{user.id}/{icon}.png?size=64"
         self.notifications.put_nowait(
-            {"title": "", "body": user.name or "", "kind": kind, "icon": icon,
+            # Plus: the name shown everywhere else (server nickname first).
+            {"title": "", "body": user.display_name or user.name or "", "kind": kind, "icon": icon,
              "user_id": user.id, "channel_id": self.vc_channel_id})
 
     def reset_stream_state(self):

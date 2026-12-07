@@ -3279,6 +3279,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 });
 
                 window.STEAMCORD_WS.onopen = function (e) {
+                    window.__sc_retryMs = 0;
                     // CEF only: kick off the mic relay handshake. In Vesktop the mic is
                     // native — don't touch getUserMedia.
                     if (!window.STEAMCORD_IS_VESKTOP) navigator.mediaDevices.getUserMedia();
@@ -3296,10 +3297,13 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 }
 
                 window.STEAMCORD_WS.onclose = function (e) {
-                    FluxDispatcher._interceptors.pop()
+                    try { FluxDispatcher._interceptors.pop(); } catch (_) {}
+                    // Plus: back off while the backend is away (100 ms doubling to
+                    // 2 s) instead of retrying ten times a second; onopen resets it.
+                    const delay = window.__sc_retryMs = Math.min((window.__sc_retryMs || 50) * 2, 2000);
                     setTimeout(function () {
                         connect();
-                    }, 100);
+                    }, delay);
                 };
 
                 window.STEAMCORD_WS.onerror = function (err) {
@@ -3309,7 +3313,9 @@ window.Vencord.Plugins.plugins.Steamcord = {
 
                 Vencord.Webpack.onceReady.then(t => {
                     const user = Vencord.Webpack.Common.UserStore.getCurrentUser();
-                    if (user) {
+                    // On a reconnect onceReady is already resolved while the socket is
+                    // still CONNECTING; onopen sends the handshake in that case.
+                    if (user && window.STEAMCORD_WS.readyState === 1) {
                         window.STEAMCORD_WS.send(JSON.stringify({ type: "CONNECTION_OPEN", user }));
                     }
                 });
@@ -3471,10 +3477,21 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 // VOICE_CHANNEL_SELECT when you're force-disconnected by joining voice on
                 // another device. Poll the store and notify the backend on any change so
                 // the QAM state always matches reality (join / leave / move / kicked).
+                // Plus: connect() runs again on every reconnect attempt, and each run used
+                // to add these three pollers again without clearing the old ones. They are
+                // started once per page; each resets its last-sent state when a new socket
+                // appears, so a restarted backend still receives the current state.
+                if (!window.__sc_pollersStarted) {
+                window.__sc_pollersStarted = true;
                 let steamcordLastVCId = undefined;
+                let steamcordVcSocket = null;
                 setInterval(() => {
                     try {
                         if (!window.STEAMCORD_WS || window.STEAMCORD_WS.readyState !== 1) return;
+                        if (steamcordVcSocket !== window.STEAMCORD_WS) {
+                            steamcordVcSocket = window.STEAMCORD_WS;
+                            steamcordLastVCId = undefined;
+                        }
                         const selStore = window.__scCompat.store("SelectedChannelStore");
                         const vcid = selStore?.getVoiceChannelId?.() ?? null;
                         if (vcid !== steamcordLastVCId) {
@@ -3544,9 +3561,15 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 // END STREAM STOP EVIDENCE
                 let steamcordStreamKeys = new Set();
                 const steamcordStreamMisses = new Map(); // key -> polls consécutifs où le stream manque
+                let steamcordStreamSocket = null;
                 setInterval(() => {
                     try {
                         if (!window.STEAMCORD_WS || window.STEAMCORD_WS.readyState !== 1) return;
+                        if (steamcordStreamSocket !== window.STEAMCORD_WS) {
+                            steamcordStreamSocket = window.STEAMCORD_WS;
+                            steamcordStreamKeys = new Set();
+                            steamcordStreamMisses.clear();
+                        }
                         const SCS = window.__scCompat.store("SelectedChannelStore");
                         const vcid = SCS?.getVoiceChannelId?.() ?? null;
                         const now = new Set();
@@ -3615,8 +3638,14 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 // we're in a voice channel so both the connection and the mic capture stay
                 // alive; hide it again when we leave the call.
                 let steamcordVoiceShown = false;
+                let steamcordRenderSocket = null;
                 setInterval(() => {
                     try {
+                        if (window.STEAMCORD_WS && window.STEAMCORD_WS.readyState === 1
+                            && steamcordRenderSocket !== window.STEAMCORD_WS) {
+                            steamcordRenderSocket = window.STEAMCORD_WS;
+                            steamcordVoiceShown = false;
+                        }
                         const inVoice = !!window.__scCompat.store("SelectedChannelStore").getVoiceChannelId();
                         if (inVoice && !steamcordVoiceShown) {
                             steamcordVoiceShown = true;
@@ -3627,6 +3656,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                         }
                     } catch (_) {}
                 }, 1000);
+                } // end of the once-per-page pollers
             }
             connect();
         });

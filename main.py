@@ -2043,14 +2043,27 @@ class Plugin:
         if want == cls._ptt_active:
             return
         cls._ptt_active = want
-        await cls.evt_handler.send_client({"type": "$ptt", "value": want})
+        try:
+            await cls.evt_handler.send_client({"type": "$ptt", "value": want})
+        except Exception:
+            # Not delivered: forget it so the next press or release retries.
+            cls._ptt_active = not want
+            raise
 
     @classmethod
     async def set_ptt(cls, value, source="controller"):
         # `source` par défaut = "controller" : les appels existants du frontend
         # (call("set_ptt", true)) restent valides sans changement.
         cls._ptt_sources[source] = bool(value)
-        await cls._ptt_sync()
+        try:
+            await cls._ptt_sync()
+        except Exception as e:
+            # Plus: a press while Discord is off or restarting is not an error
+            # (it used to log a traceback per press and per release).
+            if "discord_reconnecting" in str(e):
+                return False
+            raise
+        return True
 
     @classmethod
     async def _ptt_release_all(cls):
@@ -2327,8 +2340,15 @@ class Plugin:
         # #41 : on joint les exécutables vivants pour que le client puisse
         # reconnaître le jeu qu'un LANCEUR a ouvert (Heroic, Lutris...), que
         # Steam ne nous nomme jamais. Inutile quand rien ne tourne.
-        await cls.evt_handler.send_client(
-            await cls._rpc_payload())
+        try:
+            await cls.evt_handler.send_client(
+                await cls._rpc_payload())
+        except Exception as e:
+            # Plus: the game is remembered above and pushed again when the
+            # client reconnects, so Discord being off is not an error here.
+            if "discord_reconnecting" in str(e):
+                return False
+            raise
         cls._rpc_rescan_arm()
 
     # Steam ne notifie QUE ses propres applications : lancer un jeu DEPUIS Heroic
@@ -6247,6 +6267,9 @@ class Plugin:
         handle = getattr(cls, "_video_foreground_timer", None)
         if handle:
             handle.cancel()
+        # Plus: the frontend renews this every 15 s; rewrite the overlay state
+        # only when the flag actually changes, as set_overlay_menu_visible does.
+        changed = getattr(cls, "_video_foreground", False) != visible
         cls._video_foreground = visible
         cls._video_foreground_timer = None
         if visible:
@@ -6255,7 +6278,8 @@ class Plugin:
                 cls._video_foreground_timer = None
                 cls._write_overlay_state()
             cls._video_foreground_timer = asyncio.get_running_loop().call_later(35, expire)
-        cls._write_overlay_state()
+        if changed:
+            cls._write_overlay_state()
         return True
 
     @classmethod

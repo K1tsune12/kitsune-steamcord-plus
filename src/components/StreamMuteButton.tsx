@@ -24,15 +24,21 @@ export function StreamMuteButton({ userId }: { userId: string }) {
     mounted.current = true;
     revision.current++;
     setError("");
-    let alive = true, reading = false;
+    let alive = true, reading = false, retryAt = 0;
     const read = async () => {
-      if (reading || action.current) return;
+      // Plus: after a failure (Discord reconnecting) wait 6 s instead of
+      // asking, and logging a backend traceback, every 1.5 s.
+      if (reading || action.current || Date.now() < retryAt) return;
       reading = true;
       const before = revision.current;
       try {
         const muted = confirmed(await call("get_stream_mute", userId));
+        retryAt = 0;
         if (alive && before === revision.current) { setState({ userId, muted }); setError(""); }
-      } catch (e) { if (alive && before === revision.current) setError(errText(e)); }
+      } catch (e) {
+        retryAt = Date.now() + 6000;
+        if (alive && before === revision.current) setError(errText(e));
+      }
       finally { reading = false; }
     };
     void read();

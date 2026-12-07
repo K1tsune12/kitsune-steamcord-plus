@@ -29,6 +29,16 @@ async function main() {
   assert.equal(uiContext.currentDiscordStatus,'idle');assert.equal(seen.length,0);assert.equal(notices.length,1);
   response={status:'online'};await uiContext.apply('online');
   assert.equal(uiContext.currentDiscordStatus,'online');assert.deepEqual(seen,['online']);
+  // Plus: the automatic sync stays quiet while Discord restarts and retries later;
+  // a manual change still reports the failure.
+  uiContext.call=async()=>{throw new Error('discord_reconnecting');};
+  uiContext._statusLastSteam=7;uiContext._statusRetryAt=0;uiContext.Date=Date;
+  await uiContext.apply('dnd',true);
+  assert.equal(notices.length,1,'no toast for an automatic sync while Discord restarts');
+  assert.equal(uiContext._statusLastSteam,null,'the Steam status is compared again later');
+  assert.ok(uiContext._statusRetryAt>Date.now(),'retry is delayed');
+  await uiContext.apply('dnd');
+  assert.equal(notices.length,2,'a manual change still reports the failure');
 
   const db=new Map();let account='100';
   const channels={ '1':{id:'1',type:1,recipients:['200']},'2':{id:'2',type:0,name:'general',guild_id:'300'},'3':{id:'3',type:0,guild_id:'300',name:'private'},'4':{id:'4',type:2,guild_id:'300'}};

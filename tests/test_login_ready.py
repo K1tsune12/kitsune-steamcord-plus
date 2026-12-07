@@ -37,6 +37,19 @@ class LoginReady(unittest.IsolatedAsyncioTestCase):
         h.on_logged_in.assert_awaited_once()
         self.assertTrue(h.me.is_muted)
 
+    async def test_restarted_client_reasserts_settings(self):
+        # Plus: Vesktop restarted (Desktop Mode round trip) opens a new
+        # websocket; the same user's login must re-run on_logged_in.
+        h = self.handler()
+        h.ws = object()
+        await h._logged_in({'user': {'id': 'one'}})
+        await h._logged_in({'user': {'id': 'one'}})
+        self.assertEqual(h.on_logged_in.await_count, 1)
+        h.ws = object()
+        await h._logged_in({'user': {'id': 'one'}})
+        self.assertEqual(h.on_logged_in.await_count, 2)
+        self.assertEqual(h.api.get_media.await_count, 2)
+
     async def test_invalid_identity_does_not_log_in(self):
         h = self.handler()
         for data in ({}, {'user': {}}, {'user': 'invalid'}):

@@ -77,7 +77,7 @@ import { DeafenButton } from "./components/buttons/DeafenButton";
 import { DisconnectButton } from "./components/buttons/DisconnectButton";
 import { PowerButton } from "./components/buttons/PowerButton";
 import {
-  initVoiceShortcut, setShortcutCfg, captureBinding, cancelCapture,
+  initVoiceShortcut, disposeVoiceShortcut, setShortcutCfg, captureBinding, cancelCapture,
   reloadShortcutCfg, refreshShortcutCfg,
   bindingLabel, bindingOf, ShortcutCfg, VoiceBinding, BindingKind, DEFAULT_CFG,
 } from "./voiceShortcut";
@@ -478,7 +478,12 @@ const setAutoSync = (v: boolean) => {
 
 let currentDiscordStatus = "online";
 const statusListeners = new Set<(s: string) => void>();
-const applyDiscordStatus = async (id: string) => {
+// Plus: the automatic Steam -> Discord sync waits for a logged-in Discord.
+// It used to fire while Discord was off or still loading, show the "status
+// update failed" toast and then never retry, leaving Discord on the old status.
+let _statusDiscordReady = false;
+let _statusRetryAt = 0;
+const applyDiscordStatus = async (id: string, automatic = false) => {
   try {
     const result = await call<[string], { status?: string }>("set_discord_status", id);
     if (result?.status !== id) throw new Error("Discord status update was not confirmed");
@@ -486,27 +491,46 @@ const applyDiscordStatus = async (id: string) => {
     statusListeners.forEach((fn) => { try { fn(result.status!); } catch { } });
   } catch (e) {
     console.error("[Steamcord] set_discord_status", e);
+    if (automatic && String((e as any)?.message ?? e).includes("discord_reconnecting")) {
+      // Discord is restarting: retry the same Steam status in 30 s, quietly.
+      _statusLastSteam = null;
+      _statusRetryAt = Date.now() + 30000;
+      return;
+    }
     notify({ title: "Steamcord", body: t("status_update_failed") });
   }
 };
 
 let _statusLastSteam: number | null = null;
 let _statusTimer: any = null;
-const startStatusSync = () => {
-  if (_statusTimer) return;
-  // Seed le statut Discord courant pour l'UI + comparaison.
+const seedDiscordStatus = () => {
   call<[], any>("get_discord_status")
     .then((r) => { if (r?.status) { currentDiscordStatus = r.status; statusListeners.forEach((fn) => fn(r.status)); } })
     .catch(() => { });
+};
+const setStatusDiscordReady = (ready: boolean) => {
+  if (ready && !_statusDiscordReady) {
+    // Discord just came up (boot, switched on, account change): read its
+    // status and compare the current Steam status again.
+    _statusLastSteam = null;
+    _statusRetryAt = 0;
+    seedDiscordStatus();
+  }
+  _statusDiscordReady = ready;
+};
+
+const startStatusSync = () => {
+  if (_statusTimer) return;
   const tick = () => {
     if (!getAutoSync()) return; // manuel → le poll n'écrase rien
+    if (!_statusDiscordReady || Date.now() < _statusRetryAt) return;
     const s = readSteamPersona();
     if (s !== null && s !== _statusLastSteam) {
       _statusLastSteam = s;
       const disc = steamToDiscord(s);
       if (disc !== currentDiscordStatus) {
         console.log("[Steamcord] auto: Steam persona " + s + " → Discord " + disc);
-        applyDiscordStatus(disc);
+        applyDiscordStatus(disc, true);
       }
     }
   };
@@ -2696,6 +2720,7 @@ export default definePlugin(() => {
   const onStateForStreamer = (st: any) => {
     setLiveSource("steamcord-golive", !!st?.me?.is_live);
     setKeepAwakeReason("share", !!st?.me?.is_live);
+    if (st && typeof st === "object") setStatusDiscordReady(!!st.logged_in && st.discord_enabled !== false);
   };
   addEventListener("state", onStateForStreamer);
   call("get_state").then(onStateForStreamer).catch(() => {});
@@ -2746,6 +2771,7 @@ export default definePlugin(() => {
   let lastDisplayIsExternal = false;
   (async () => {
     await isLoaded();
+    if (!hostActive) return; // unloaded while waiting: register nothing
 
     settingsChangeUnregister = SteamClient.Settings.RegisterForSettingsChanges(
       async (settings: any) => {
@@ -2781,9 +2807,15 @@ export default definePlugin(() => {
       releaseKeepAwake();
       removeEventListener("webrtc", webrtcEventListener);
       removeEventListener("reload_pending", reloadIfPending);
+      removeEventListener("state", onStateForStreamer);
+      disposeVoiceShortcut();
+      try { appLifetimeUnregister(); } catch (error) { }
+      // Plus: RegisterForSettingsChanges returns an object with unregister(),
+      // not a function; calling it threw and leaked one callback per reload.
       try {
-        appLifetimeUnregister();
-        settingsChangeUnregister();
+        const reg: any = settingsChangeUnregister;
+        if (typeof reg === "function") reg();
+        else reg?.unregister?.();
       } catch (error) { }
     },
     alwaysRender: true,

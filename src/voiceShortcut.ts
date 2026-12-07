@@ -370,8 +370,11 @@ const RESUME_TICK_MS = 10000;
 const RESUME_GAP_MS = 30000;
 let lastTick = Date.now();
 
+let resumeTimer: ReturnType<typeof setInterval> | undefined;
 function watchForResume() {
-  setInterval(() => {
+  if (resumeTimer !== undefined) clearInterval(resumeTimer);
+  lastTick = Date.now();
+  resumeTimer = setInterval(() => {
     const now = Date.now();
     const gap = now - lastTick;
     lastTick = now;
@@ -394,9 +397,25 @@ export function initVoiceShortcut() {
     .then((c) => { cfg = migrateCfg(c); applyPttMode(); })
     .catch(() => {});
   call<[], boolean>("get_controller_hid").then((v) => { hidCovered = !!v; }).catch(() => {});
-  addEventListener<[boolean]>("controller_hid", (v) => { hidCovered = !!v; });
+  addEventListener<[boolean]>("controller_hid", onControllerHid);
   registerControllerListener();
   watchForResume();
+}
+
+const onControllerHid = (v: boolean) => { hidCovered = !!v; };
+
+// Plus: undo initVoiceShortcut on plugin unload. Without it the Steam controller
+// subscription and the resume timer of the previous instance survived every
+// reload (built-in updater, Decky update), so one press was handled twice: a
+// toggle shortcut muted and unmuted at once.
+export function disposeVoiceShortcut() {
+  unregisterController();
+  if (resumeTimer !== undefined) clearInterval(resumeTimer);
+  resumeTimer = undefined;
+  removeEventListener("controller_hid", onControllerHid);
+  if (comboHeld || held.size) call("set_ptt", false, "controller").catch(() => {});
+  held.clear();
+  comboHeld = false;
 }
 
 function registerControllerListener() {

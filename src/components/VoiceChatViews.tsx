@@ -3,7 +3,7 @@ import { useVideoModalLifetime } from "../videoModalLifetime";
 import { HostFeature } from "../host";
 import { VideoVisibility } from "../videoVisibility";
 import { addEventListener, call, removeEventListener } from "@decky/api";
-import { memo, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSteamcordState } from "../hooks/useSteamcordState";
 import { t } from "../i18n";
 import { FaDiscord, FaSteam } from "react-icons/fa";
@@ -820,6 +820,21 @@ function OverlayMenuContent() {
   };
   const pushVoice = (patch: any) => { setVoice((v: any) => ({ ...v, ...patch })); call("set_voice_overlay_settings", patch).catch(() => {}); };
   const pushPov = (patch: any) => { setPov((v: any) => ({ ...v, ...patch })); call("set_pov_overlay_settings", patch).catch(() => {}); };
+  // Plus: a slider drag fires once per step; save the offsets 150 ms after the
+  // last step instead of writing the settings file up to 100 times per drag.
+  const offsetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const offsetPatch = useRef<any>({});
+  const pushVoiceOffset = (patch: any) => {
+    setVoice((v: any) => ({ ...v, ...patch }));
+    offsetPatch.current = { ...offsetPatch.current, ...patch };
+    if (offsetTimer.current) clearTimeout(offsetTimer.current);
+    offsetTimer.current = setTimeout(() => {
+      const pending = offsetPatch.current;
+      offsetPatch.current = {};
+      offsetTimer.current = null;
+      call("set_voice_overlay_settings", pending).catch(() => {});
+    }, 150);
+  };
 
   return (
     <div style={{ padding: "0 4px 6px", boxSizing: "border-box", width: "100%" }}>
@@ -863,13 +878,13 @@ function OverlayMenuContent() {
                   <SliderFieldAny
                     label={<>{t("overlay_offset_x")} {voice.offset_x ?? 0}%</>}
                     value={voice.offset_x ?? 0} min={0} max={100} step={1}
-                    onChange={(v: number) => pushVoice({ offset_x: v })}
+                    onChange={(v: number) => pushVoiceOffset({ offset_x: v })}
                     bottomSeparator="none"
                   />
                   <SliderFieldAny
                     label={<>{t("overlay_offset_y")} {voice.offset_y ?? 50}%</>}
                     value={voice.offset_y ?? 50} min={0} max={100} step={1}
-                    onChange={(v: number) => pushVoice({ offset_y: v })}
+                    onChange={(v: number) => pushVoiceOffset({ offset_y: v })}
                     bottomSeparator="none"
                   />
                 </>

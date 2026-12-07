@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.4.0 - 2026-12-07
+
+Brings in Steamcord 1.49.2 to 1.49.5, plus fixes from a full audit of the plugin.
+
+### New
+
+- **Stream audio**: a Mute / Unmute stream audio button under each stream's volume slider, in the Quick Access call card and the expanded view. It follows Discord's own stream mute, separate from voice mute.
+- **"Started streaming" and "turned on their camera" notifications are clickable**: they offer Watch, or Join and watch, after checking that the stream is still live and that your call has not changed.
+
+### Changes
+
+- The in-game POV overlay hides while the Steam menu or the Quick Access Menu is open, and comes back when both close. Your saved overlay choice is not touched.
+- Fullscreen video closes as soon as Discord confirms the stream stopped, instead of about 6 seconds later.
+- A new Steam menu entry is placed after Friends & Chat. A position you chose before is kept.
+- Discord login state is published before the optional audio and settings requests, and invalid or repeated logins are ignored.
+- Windows: the private Vesktop is updated to 1.7.2, and stalled downloads time out.
+
+### Fixes (Plus edition)
+
+- With Discord switched off or restarting, Steamcord no longer logs an error every 15 seconds (video visibility), on every push-to-talk press and release, or on every game start and exit (Rich Presence).
+- After a Desktop Mode round trip or any Vesktop restart, your microphone settings and stream quality are applied to Discord again. Steamcord 1.49.3 skipped this when the same account logged in again.
+- Steam to Discord status sync waits until Discord is logged in. It used to show "Discord did not confirm the status change" while Discord was off or loading, then never retry.
+- The voice shortcut is released when the plugin unloads. After an update, a toggle shortcut could mute and unmute at once because the old instance still listened.
+- The Vencord client no longer adds three timers on every reconnect attempt, and waits longer between attempts while the backend is away (100 ms up to 2 s).
+- Stream and camera notifications show the server nickname, like the rest of Steamcord Plus.
+- Fewer idle writes and log lines: the overlay state is rewritten only when it changes, the POV menu monitor sends nothing while menus stay closed, stream mute checks back off after a failure, overlay offset sliders save once per drag, and speaking and typing events are logged at debug level.
+- Português (Brasil) for the new stream strings.
+
 ## 1.3.0 - 2026-12-04
 
 Brings in Steamcord 1.48.6 to 1.49.1.
