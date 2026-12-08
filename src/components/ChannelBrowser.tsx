@@ -2,6 +2,7 @@ import { DialogButton, Focusable } from "@decky/ui";
 import { call } from "@decky/api";
 import { useEffect, useRef, useState } from "react";
 import { t, errCode, errText } from "../i18n";
+import { useVoiceListRefresh } from "../voiceListRefresh";
 import { useFillHeight, focusHalo, ACCENT, Pill, Rail, RowBtn, Notice, MiniBtn, ONLINE } from "./Styled";
 import { useQamUi } from "../qamUi";
 import { useBackHandler } from "../backNav";
@@ -257,6 +258,7 @@ export function ChannelBrowser() {
       if (timer.current) clearTimeout(timer.current);
     };
   }, []);
+  useVoiceListRefresh(refresh);
 
   const join = async (channelId: string, guildId: string) => {
     setJoining(channelId);

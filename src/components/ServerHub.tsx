@@ -15,6 +15,7 @@ import { ThreadBrowser } from "./ThreadBrowser";
 import { FolderIcon, MemberAvatars } from "./ChannelBrowser";
 import { EVENT_ACTIVE, EventDetail, SCEvent, whenLabel } from "./EventsPanel";
 import { t, errCode, errText } from "../i18n";
+import { useVoiceListRefresh } from "../voiceListRefresh";
 
 type Member = { id: string; avatar: string | null };
 type TextChannel = { id: string; name: string; type?: number; threads?: ThreadInfo[] };
@@ -106,6 +107,7 @@ export function ServerHub() {
     refresh();
     return () => { alive.current = false; if (timer.current) clearTimeout(timer.current); };
   }, []);
+  useVoiceListRefresh(refresh);
 
   const join = (channelId: string, guildId: string) => {
     setJoining(channelId);
