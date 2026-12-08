@@ -2544,6 +2544,35 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                     FluxDispatcher.dispatch({ type: "VOICE_CHANNEL_SELECT", channelId: data.id, guildId: data.guild_id });
                                     result = true;
                                     break;
+                                // BEGIN LEAVE VOICE FOR STOP
+                                case "$leave_voice_for_stop": {
+                                    // Plus: Steamcord is about to stop Vesktop. Leave the call so
+                                    // the others see us go, and clear the voice channel Discord
+                                    // keeps in its storage, or it rejoins it on the next start.
+                                    const sel = window.__scCompat.store("SelectedChannelStore");
+                                    const rtc = window.__scCompat.store("RTCConnectionStore");
+                                    const left = !!(sel?.getVoiceChannelId?.());
+                                    if (left) FluxDispatcher.dispatch({ type: "VOICE_CHANNEL_SELECT", channelId: null, guildId: null });
+                                    for (let i = 0; i < 30; i++) {
+                                        const state = rtc?.getState?.();
+                                        if (!sel?.getVoiceChannelId?.() && (!state || state === "DISCONNECTED")) break;
+                                        await new Promise(r => setTimeout(r, 100));
+                                    }
+                                    if (left) await new Promise(r => setTimeout(r, 300));
+                                    let cleared = false;
+                                    try {
+                                        const ls = Vencord.Util.localStorage;
+                                        const saved = JSON.parse(ls.getItem("SelectedChannelStore") || "null");
+                                        if (saved && saved.selectedVoiceChannelId) {
+                                            saved.selectedVoiceChannelId = null;
+                                            ls.setItem("SelectedChannelStore", JSON.stringify(saved));
+                                            cleared = true;
+                                        }
+                                    } catch (_) {}
+                                    result = { left, cleared };
+                                    break;
+                                }
+                                // END LEAVE VOICE FOR STOP
                                 case "$get_voice_states": {
                                     const vsStore = window.__scCompat.store("VoiceStateStore");
                                     const states = vsStore?.getVoiceStatesForChannel?.(data.id) || {};

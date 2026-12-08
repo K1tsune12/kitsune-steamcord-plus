@@ -1959,6 +1959,9 @@ class Plugin:
         cls.evt_handler.discord_enabled = False
         cls.evt_handler.state_changed_event.set()
         await cls._emit_runtime_state()
+        # Plus: leave the call first. Killing Vesktop in a call left a ghost in
+        # the channel for everyone else, and Discord rejoined it on the next start.
+        await cls._leave_voice_before_stop("[runtime]")
         try:
             for stop in (cls.stop_game_audio, cls.stop_voice_overlay, cls.stop_pov_overlay):
                 try:
@@ -1984,6 +1987,20 @@ class Plugin:
         except Exception as e:
             logger.warning(f"[runtime] Discord stop failed ({e!r}); recovery remains paused")
             return {"ok": False, "enabled": False, "error": "discord-stop-failed"}
+
+    @classmethod
+    async def _leave_voice_before_stop(cls, tag):
+        """Plus: leave the voice channel before Steamcord stops Vesktop.
+
+        Discord keeps the selected voice channel in its own storage and rejoins it
+        when it starts again; a killed client also stays visible in the channel
+        until Discord times the session out. Never raises: stopping must go on."""
+        try:
+            result = await wait_for(cls.evt_handler.api.leave_voice_for_stop(), 6)
+            if isinstance(result, dict) and result.get("left"):
+                logger.info(f"{tag} left the voice channel before stopping Discord")
+        except Exception as e:
+            logger.info(f"{tag} no voice channel to leave before stopping Discord ({e!r})")
 
     @classmethod
     async def _emit_runtime_state(cls):
@@ -5911,6 +5928,7 @@ class Plugin:
                 was_desktop = desktop
                 if cls._vesktop_desktop_off() and desktop and await vesktop.is_up():
                     logger.info("[desktop-off] mode Bureau détecté : arrêt de Vesktop")
+                    await cls._leave_voice_before_stop("[desktop-off]")
                     await vesktop.kill_for_recovery("[desktop-off]")
             except Exception as e:
                 logger.warning(f"[desktop-off] {e!r}")

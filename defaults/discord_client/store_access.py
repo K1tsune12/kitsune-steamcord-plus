@@ -176,6 +176,10 @@ class StoreAccess:
     async def join_vc(self, channel_id, guild_id):
         return await self._store_access_request("$join_vc", id=channel_id, guild_id=guild_id)
 
+    async def leave_voice_for_stop(self):
+        # Plus: leave the call and clear Discord's remembered voice channel.
+        return await self._store_access_request("$leave_voice_for_stop")
+
     async def get_voice_states(self, channel_id):
         return await self._store_access_request("$get_voice_states", id=channel_id)
 

@@ -335,6 +335,9 @@ class EventHandler:
         if new_id is not None and new_id == self.vc_channel_id and self.vc_members:
             return
         old_id = self.vc_channel_id
+        if old_id != new_id:
+            # Plus: which channel, so join / leave problems can be read from the log.
+            logger.info(f"Voice channel: {old_id or 'none'} -> {new_id or 'none'}")
         self.vc_channel_id = new_id
         if self.vc_channel_id is None:
             self.vc_members = {}

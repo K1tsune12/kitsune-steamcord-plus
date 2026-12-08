@@ -98,7 +98,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
 class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     def methods(self, names, namespace):
         if 'set_discord_runtime' in names:
-            names = names | {'_set_discord_runtime', '_emit_runtime_state'}
+            names = names | {'_set_discord_runtime', '_emit_runtime_state', '_leave_voice_before_stop'}
         namespace.setdefault('wait_for', asyncio.wait_for)
         namespace.setdefault('emit', AsyncMock())
         tree = ast.parse((ROOT / 'main.py').read_text(encoding='utf-8'))
@@ -170,6 +170,39 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         handler.remote_auth.start.assert_not_called()
         self.assertTrue((await plugin.set_discord_runtime(True))['enabled'])
         self.assertTrue(handler.discord_enabled)
+
+    async def test_stop_leaves_the_voice_channel_before_vesktop(self):
+        # Plus: a killed Vesktop stayed in the call for everyone else and Discord
+        # rejoined that channel on the next start.
+        order = []
+        runtime = module.DiscordRuntime()
+        vesktop = types.SimpleNamespace(stop_managed=AsyncMock(side_effect=lambda: order.append('stop')))
+        plugin = self.methods({'set_discord_runtime'}, {'discord_runtime': runtime, 'logger': Mock()})
+        api = types.SimpleNamespace(leave_voice_for_stop=AsyncMock(
+            side_effect=lambda: order.append('leave') or {'left': True, 'cleared': True}))
+        plugin.evt_handler = types.SimpleNamespace(state_changed_event=Mock(), streaming_users=set(),
+                                                   remote_auth=Mock(), api=api)
+        plugin.discord_tab = None
+        for name in ('stop_game_audio', 'stop_voice_overlay', 'stop_pov_overlay'):
+            setattr(plugin, name, AsyncMock(side_effect=lambda **_: order.append('media')))
+        with patch.dict(sys.modules, {'vesktop': vesktop}):
+            self.assertTrue((await plugin.set_discord_runtime(False))['ok'])
+        self.assertEqual(order[0], 'leave')
+        self.assertEqual(order[-1], 'stop')
+
+    async def test_failed_voice_leave_still_stops_vesktop(self):
+        runtime = module.DiscordRuntime()
+        vesktop = types.SimpleNamespace(stop_managed=AsyncMock())
+        plugin = self.methods({'set_discord_runtime'}, {'discord_runtime': runtime, 'logger': Mock()})
+        api = types.SimpleNamespace(leave_voice_for_stop=AsyncMock(side_effect=Exception('discord_reconnecting')))
+        plugin.evt_handler = types.SimpleNamespace(state_changed_event=Mock(), streaming_users=set(),
+                                                   remote_auth=Mock(), api=api)
+        plugin.discord_tab = None
+        for name in ('stop_game_audio', 'stop_voice_overlay', 'stop_pov_overlay'):
+            setattr(plugin, name, AsyncMock())
+        with patch.dict(sys.modules, {'vesktop': vesktop}):
+            self.assertTrue((await plugin.set_discord_runtime(False))['ok'])
+        vesktop.stop_managed.assert_awaited_once()
 
     async def test_runtime_rpc_rejects_non_boolean(self):
         runtime = module.DiscordRuntime()

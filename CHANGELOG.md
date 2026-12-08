@@ -19,6 +19,7 @@ Brings in Steamcord 1.49.2 to 1.49.5, plus fixes from a full audit of the plugin
 
 ### Fixes (Plus edition)
 
+- Turning Discord off from Steamcord leaves your voice channel first. The call used to be cut by closing Vesktop, so the others kept seeing you in the channel until Discord timed you out, and Discord rejoined that channel the next time it started. The same applies when Vesktop is closed for Desktop Mode.
 - With Discord switched off or restarting, Steamcord no longer logs an error every 15 seconds (video visibility), on every push-to-talk press and release, or on every game start and exit (Rich Presence).
 - After a Desktop Mode round trip or any Vesktop restart, your microphone settings and stream quality are applied to Discord again. Steamcord 1.49.3 skipped this when the same account logged in again.
 - Steam to Discord status sync waits until Discord is logged in. It used to show "Discord did not confirm the status change" while Discord was off or loading, then never retry.
