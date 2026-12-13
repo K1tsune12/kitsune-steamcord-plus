@@ -1,10 +1,26 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 - 2026-12-13
+
+Brings in Steamcord 1.49.6 to 1.49.9, plus a new Plus feature.
 
 ### New
 
-- **What you are doing in the game**: the game's own Steam status (for example "Exploring Japan" in Forza Horizon 6) shows under the game name in your Discord activity, in Steam's language, and follows it as it changes. A **Show what I'm doing in the game** switch under Discord status turns it off. Games that send no status show the game name only.
+- **What you are doing in the game** (Plus edition): the game's own Steam status (for example "Exploring Japan" in Forza Horizon 6) shows under the game name in your Discord activity, in Steam's language, and follows it as it changes. A **Show what I'm doing in the game** switch under Discord status turns it off. Games that send no status show the game name only.
+
+### Fixes (from Steamcord)
+
+- The Discord play timer no longer counts the time the device spent asleep: after waking up it resumes where it was, also for games found through a launcher.
+
+### Accessibility (from Steamcord)
+
+- In the full chat, up and down go from message to message, and right goes to the message's images, reactions and buttons.
+- Screen readers read each message (author, time, reply target, text, attachments) before its controls, and the DM list controls say which conversation they act on.
+- Go Live and game audio sharing no longer send the screen reader's speech into the stream.
+
+### Diagnostics (from Steamcord)
+
+- Video diagnostics also record how long the local video relay takes to encode and send each frame.
 
 ## 1.4.0 - 2026-12-07
 

@@ -1029,8 +1029,14 @@ window.Vencord.Plugins.plugins.Steamcord = {
                         report.forEach(st => {
                             if (st.type !== "outbound-rtp" || (st.kind || st.mediaType) !== "video") return;
                             const data = {};
-                            for (const key of ["frameWidth", "frameHeight", "framesPerSecond", "framesEncoded", "bytesSent", "qualityLimitationReason"])
-                                if (typeof st[key] === "number" || key === "qualityLimitationReason" && ["none", "cpu", "bandwidth", "other"].includes(st[key])) data[key] = st[key];
+                            // Cumulative encode/send times help distinguish CPU
+                            // cost from congestion. These are LOCAL relay stats,
+                            // not proof of Discord's upstream Go Live encoder.
+                            for (const key of ["frameWidth", "frameHeight", "framesPerSecond", "framesEncoded", "bytesSent",
+                                "totalEncodeTime", "totalPacketSendDelay", "qualityLimitationReason"])
+                                if (Number.isFinite(st[key]) || key === "qualityLimitationReason" && ["none", "cpu", "bandwidth", "other"].includes(st[key])) data[key] = st[key];
+                            if (typeof st.powerEfficientEncoder === "boolean")
+                                data.powerEfficientEncoder = st.powerEfficientEncoder;
                             stats.push(data);
                         });
                     } catch (_) {} finally { clearTimeout(timer); }
@@ -2243,17 +2249,25 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         // lancé DEPUIS un lanceur (Steam ne nous en dit rien, #41).
                                         // On ne redispatche que si le résultat a VRAIMENT changé,
                                         // sinon on enverrait la même activité toutes les 20 s.
+                                        // #140 : paused_ms = temps de veille cumulé depuis le début
+                                        // du jeu. Il fait partie de la signature : au réveil, l'activité
+                                        // est renvoyée avec une date de début décalée d'autant, et le
+                                        // chrono reprend là où il était avant la veille.
+                                        const paused = Number(data.paused_ms) || 0;
                                         // Plus: the game's Steam Rich Presence text ("Exploring
                                         // Japan") becomes the activity's second line. Discord
                                         // rejects details shorter than 2 characters.
                                         const status = data.game && typeof data.status === "string" ? data.status.trim().slice(0, 128) : "";
                                         const details = status.length >= 2 ? status : undefined;
-                                        const gameSig = data.game ? appId + "|" + rpcName : "";
-                                        const sig = gameSig + (details ? "|" + details : "");
+                                        const same = data.game ? appId + "|" + rpcName : "";
+                                        const sig = same + "|" + paused + (details ? "|" + details : "");
                                         if (sig === window.__sc_lastRpcSig) return;
-                                        const gameChanged = gameSig !== window.__sc_lastRpcGameSig;
+                                        // Same game (a new status line or a wake-up) keeps the timer.
+                                        const sameGame = same !== "" && same === window.__sc_lastRpcGame;
+                                        const pausedDelta = sameGame ? paused - (window.__sc_rpcPaused || 0) : 0;
                                         window.__sc_lastRpcSig = sig;   // passé ici = la signature A changé
-                                        window.__sc_lastRpcGameSig = gameSig;
+                                        window.__sc_lastRpcGame = same;
+                                        window.__sc_rpcPaused = paused;
                                         // #41 : `started_at` du backend suit le titre STEAM, qui reste
                                         // « Heroic » du début à la fin. Le compteur ne repartait donc
                                         // jamais : en fermant son jeu, @imrprogamer voyait Heroic
@@ -2262,8 +2276,11 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         // changement de signature qui fait foi. Sinon on garde la date
                                         // du backend, qui elle survit à une reconnexion du client.
                                         const substituted = rpcName !== data.game;
-                                        // A new status line is not a new game: keep the timer.
-                                        if (substituted && gameChanged) window.__sc_rpcStartedAt = Date.now();
+                                        if (substituted) {
+                                            window.__sc_rpcStartedAt = sameGame && window.__sc_rpcStartedAt
+                                                ? window.__sc_rpcStartedAt + pausedDelta
+                                                : Date.now();
+                                        }
                                         const startAt = substituted
                                             ? (window.__sc_rpcStartedAt || Date.now())
                                             : data.started_at;

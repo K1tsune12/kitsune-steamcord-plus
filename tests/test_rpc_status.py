@@ -14,13 +14,14 @@ def plugin():
     p = methods({'set_rpc', 'set_rpc_status', '_rpc_status_push_soon', '_rpc_status_push',
                  'set_rpc_status_enabled', '_rpc_status_pref', '_rpc_cfg', '_rpc_cfg_save',
                  '_rpc_pref', '_rpc_detect_pref', '_rpc_override_pref'},
-                create_task=asyncio.ensure_future)
+                create_task=asyncio.ensure_future, _suspended_ms=lambda: 0)
     tmp = tempfile.TemporaryDirectory()
     p._tmp = tmp
     p._RPC_CFG = os.path.join(tmp.name, 'steamcord-rpc.json')
     p._rpc_game, p._rpc_since = None, None
     p._rpc_enabled = p._rpc_detect = p._rpc_override = p._rpc_status_enabled = None
     p._rpc_status, p._rpc_status_sent_at, p._rpc_status_timer = '', None, None
+    p._rpc_slept0 = p._rpc_paused_ms = 0
     p.RPC_STATUS_MIN_INTERVAL = 0.05
     p._rpc_rescan_arm = Mock()
     p.sent = []

@@ -361,6 +361,17 @@ async def watchdog(tab: Tab):
             await sleep(1)
 
 
+def _suspended_ms():
+    """Temps total passé en veille depuis le démarrage, en ms (#140).
+    CLOCK_BOOTTIME compte la veille, CLOCK_MONOTONIC non : leur écart ne
+    grandit que pendant une mise en veille. 0 là où BOOTTIME n'existe pas."""
+    try:
+        return int((time.clock_gettime(time.CLOCK_BOOTTIME)
+                    - time.clock_gettime(time.CLOCK_MONOTONIC)) * 1000)
+    except (AttributeError, OSError):
+        return 0
+
+
 def _running_executables(cap=400):
     """Exécutables en cours, du plus récemment démarré au plus ancien (#41).
 
@@ -2108,6 +2119,11 @@ class Plugin:
     # chaque reconnexion.
     _rpc_game = None
     _rpc_since = None
+    # #140 : temps passé en veille depuis le début du jeu. La date de début
+    # envoyée à Discord avance d'autant, pour que le chrono reprenne là où il
+    # était à la mise en veille au lieu de compter la nuit entière.
+    _rpc_slept0 = 0
+    _rpc_paused_ms = 0
     # Préférence « afficher le jeu en cours sur Discord » (QAM → Config).
     # Persistée en JSON comme steamcord-input.json ; None = pas encore chargée.
     _RPC_CFG = host.settings_file("steamcord-rpc.json")
@@ -2412,10 +2428,23 @@ class Plugin:
             detect, override = cls._rpc_detect_pref(), cls._rpc_override_pref()
             report = {"game": None, "reason": "not_gfn", "source": None}
         cls._rpc_cloud_status = report
-        return {"type": "$rpc", "game": game, "started_at": cls._rpc_since if game else None,
+        paused = cls._rpc_paused() if game else 0
+        return {"type": "$rpc", "game": game,
+                "started_at": cls._rpc_since + paused if game and cls._rpc_since else None,
+                "paused_ms": paused,
                 "status": cls._rpc_status if game and cls._rpc_status_pref() else "",
                 "procs": _running_executables() if game and detect and not override and not is_geforce_launcher(game) else [],
                 "detect": detect, "override": override, "cloud_game": report.get("game")}
+
+    @classmethod
+    def _rpc_paused(cls):
+        """#140 : temps de veille cumulé depuis le début du jeu, en ms.
+        Ne bouge que par paliers d'au moins 2 s, pour que les envois
+        périodiques ne redispatchent pas l'activité sur un simple arrondi."""
+        slept = max(0, _suspended_ms() - (cls._rpc_slept0 or 0))
+        if slept - (cls._rpc_paused_ms or 0) >= 2000:
+            cls._rpc_paused_ms = slept
+        return cls._rpc_paused_ms or 0
 
     @classmethod
     async def set_rpc(cls, game):
@@ -2424,6 +2453,8 @@ class Plugin:
             from time import time as _now
             cls._rpc_game = game
             cls._rpc_since = int(_now() * 1000) if game else None
+            cls._rpc_slept0 = _suspended_ms()
+            cls._rpc_paused_ms = 0
             # Plus: never show the previous game's status under a new game.
             cls._rpc_status = ""
         if not cls._rpc_pref():
@@ -3821,6 +3852,19 @@ class Plugin:
         blob = " ".join(str(v) for v in props.values()).lower()
         return ("vesktop" in blob) or ("discord" in blob) or ("electron" in blob)
 
+    @staticmethod
+    def _is_accessibility_stream(s):
+        """#132 : la voix d'un lecteur d'écran (Linda, Orca via speech-dispatcher…)
+        reste sur la vraie sortie : elle ne doit jamais partir dans un Go Live
+        ni dans le partage du son du jeu."""
+        props = s.get("properties", {}) or {}
+        role = str(props.get("media.role", "")).strip().lower()
+        binary = str(props.get("application.process.binary", "")).strip().lower()
+        app = str(props.get("application.name", "")).strip().lower()
+        return (role == "accessibility"
+                or binary.startswith("speech-dispatcher") or binary.startswith("sd_")
+                or "speech-dispatcher" in app)
+
     @classmethod
     async def _apply_audio_routing(cls):
         from json import loads
@@ -3849,7 +3893,12 @@ class Plugin:
                         # Tout le reste (jeu, système) joue dans le sink jeu — les
                         # nouveaux flux y vont déjà (default sink), ceci rattrape les
                         # apps qui ciblent un sink explicite. Move idempotent.
-                        await cls._pactl("move-sink-input", str(si.get("index")), game_target)
+                        # Sauf le lecteur d'écran (#132) : vraie sortie.
+                        dest = game_target
+                        if cls._is_accessibility_stream(si):
+                            dest = out_target or cls._ga_real_sink
+                        if dest:
+                            await cls._pactl("move-sink-input", str(si.get("index")), dest)
             if cls._ga_active:
                 await cls._ga_sync_game_branch(on_share)
             if in_target:
@@ -5098,12 +5147,21 @@ class Plugin:
         try:
             # Appelé aussi toutes les 4 s pendant un Go Live → ne pas re-déplacer
             # ce qui est déjà en place (pactl rend `sink` en INDEX, pas en nom).
-            target_idx = None
+            # #132 : le lecteur d'écran reste sur la vraie sortie, jamais dans
+            # le stream (ni dans steamcord_game, qui part aussi vers Discord).
+            real = cls._golive_bridge_real_sink or cls._ga_real_sink
+            target_idx = real_idx = None
             for sk in loads(await cls._pactl("list", "sinks", want_json=True) or "[]"):
                 if sk.get("name") == target:
                     target_idx = str(sk.get("index"))
+                if real and sk.get("name") == real:
+                    real_idx = str(sk.get("index"))
             for si in loads(await cls._pactl("list", "sink-inputs", want_json=True) or "[]"):
                 if cls._is_vesktop_stream(si) or str(si.get("owner_module", "")) in own:
+                    continue
+                if cls._is_accessibility_stream(si):
+                    if real and str(si.get("sink")) != real_idx:
+                        await cls._pactl("move-sink-input", str(si.get("index")), real)
                     continue
                 if target_idx is not None and str(si.get("sink")) == target_idx:
                     continue
@@ -6273,7 +6331,7 @@ class Plugin:
                     if str(si.get("owner_module", "")) in own:
                         continue
                     dest = real
-                    if share and not cls._is_vesktop_stream(si):
+                    if share and not cls._is_vesktop_stream(si) and not cls._is_accessibility_stream(si):
                         dest = "steamcord_share_sink"
                     await cls._pactl("move-sink-input", str(si.get("index")), dest)
             # Restaurer la source par défaut (le micro virtuel va être déchargé).
