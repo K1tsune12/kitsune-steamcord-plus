@@ -73,3 +73,34 @@ test('cloud title normalization resolves typographic apostrophes without changin
  assert.equal(f.updates.at(-1).activity.application_id,'103');
  assert.equal(f.updates.at(-1).activity.name,'Baldur’s Gate 3');
 });
+
+// Plus: the game's Steam status becomes the activity's second line.
+test('game status is the second line, updates alone and keeps the play timer',async()=>{
+ const f=dispatcher();
+ await f.send({game:'Portal 2',status:'Exploring Japan'});
+ assert.equal(f.updates.at(-1).activity.details,'Exploring Japan');
+ assert.equal(f.updates.at(-1).activity.name,'Portal 2');
+ const began=f.updates.at(-1).activity.timestamps.start;
+ await f.send({game:'Portal 2',status:'Exploring Japan'});
+ assert.equal(f.updates.length,1,'same status is not redispatched');
+ await f.send({game:'Portal 2',status:'In a race'});
+ assert.equal(f.updates.length,2);
+ assert.equal(f.updates.at(-1).activity.details,'In a race');
+ assert.equal(f.updates.at(-1).activity.timestamps.start,began,'a status change is not a new game');
+ await f.send({game:'Portal 2',status:''});
+ assert.equal(f.updates.at(-1).activity.details,undefined,'no status: game name only');
+ await f.send({game:'Portal 2',status:'x'});
+ assert.equal(f.updates.length,3,'a 1-character status is not sent (Discord rejects it)');
+ await f.send({game:null,status:'Exploring Japan'});
+ assert.equal(f.updates.at(-1).activity,null);
+ assert.equal(f.errors.length,0);
+});
+
+test('a status change keeps the timer of a substituted cloud game',async()=>{
+ const f=dispatcher();
+ await f.send({game:'GeForce NOW',cloud_game:'Portal 2'});
+ const began=f.updates.at(-1).activity.timestamps.start;
+ await f.send({game:'GeForce NOW',cloud_game:'Portal 2',status:'In the lab'});
+ assert.equal(f.updates.at(-1).activity.details,'In the lab');
+ assert.equal(f.updates.at(-1).activity.timestamps.start,began);
+});

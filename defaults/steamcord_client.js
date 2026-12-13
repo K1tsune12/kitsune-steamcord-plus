@@ -2243,9 +2243,17 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         // lancé DEPUIS un lanceur (Steam ne nous en dit rien, #41).
                                         // On ne redispatche que si le résultat a VRAIMENT changé,
                                         // sinon on enverrait la même activité toutes les 20 s.
-                                        const sig = data.game ? appId + "|" + rpcName : "";
+                                        // Plus: the game's Steam Rich Presence text ("Exploring
+                                        // Japan") becomes the activity's second line. Discord
+                                        // rejects details shorter than 2 characters.
+                                        const status = data.game && typeof data.status === "string" ? data.status.trim().slice(0, 128) : "";
+                                        const details = status.length >= 2 ? status : undefined;
+                                        const gameSig = data.game ? appId + "|" + rpcName : "";
+                                        const sig = gameSig + (details ? "|" + details : "");
                                         if (sig === window.__sc_lastRpcSig) return;
+                                        const gameChanged = gameSig !== window.__sc_lastRpcGameSig;
                                         window.__sc_lastRpcSig = sig;   // passé ici = la signature A changé
+                                        window.__sc_lastRpcGameSig = gameSig;
                                         // #41 : `started_at` du backend suit le titre STEAM, qui reste
                                         // « Heroic » du début à la fin. Le compteur ne repartait donc
                                         // jamais : en fermant son jeu, @imrprogamer voyait Heroic
@@ -2254,13 +2262,15 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         // changement de signature qui fait foi. Sinon on garde la date
                                         // du backend, qui elle survit à une reconnexion du client.
                                         const substituted = rpcName !== data.game;
-                                        if (substituted) window.__sc_rpcStartedAt = Date.now();
+                                        // A new status line is not a new game: keep the timer.
+                                        if (substituted && gameChanged) window.__sc_rpcStartedAt = Date.now();
                                         const startAt = substituted
                                             ? (window.__sc_rpcStartedAt || Date.now())
                                             : data.started_at;
                                         const activity = data.game ? {
                                             application_id: appId,
                                             name: rpcName,
+                                            details,
                                             type: 0, // Playing
                                             flags: 1, // INSTANCE
                                             timestamps: startAt ? { start: startAt } : undefined,
@@ -2270,7 +2280,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                             socketId: "steamcord-rpc",
                                             activity,
                                         });
-                                        console.log("[Steamcord] RPC → " + (data.game ? "Playing " + rpcName + " (app " + appId + ")" + (rpcName !== data.game ? " [processus ; Steam disait " + data.game + "]" : "") : "effacé"));
+                                        console.log("[Steamcord] RPC → " + (data.game ? "Playing " + rpcName + (details ? " / " + details : "") + " (app " + appId + ")" + (rpcName !== data.game ? " [processus ; Steam disait " + data.game + "]" : "") : "effacé"));
                                     } catch (e) {
                                         console.error("[Steamcord] RPC échec:", e);
                                     }

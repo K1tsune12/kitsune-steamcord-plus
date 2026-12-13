@@ -100,6 +100,7 @@ import { DiscordRuntimeControl, WaitingGameMode } from "./components/DiscordRunt
 import { ProxySection } from "./components/ProxySettings";
 import { t, errText, LOCALES, getLocaleChoice, setLocaleChoice } from "./i18n";
 import { PLUGIN_NAME } from "./pluginName";
+import { startGameStatus, stopGameStatus, syncGameStatus } from "./gameStatus";
 import {
   call,
   addEventListener,
@@ -831,6 +832,26 @@ const RpcDetectToggle = () => {
         description={t("rpc_detect_desc")}
         checked={on}
         onChange={(v: boolean) => { setOn(v); call("set_rpc_detect", v).catch(() => {}); }}
+        bottomSeparator="none"
+      />
+    </SR>
+  );
+};
+
+// Plus: the game's own Steam status ("Exploring Japan") as the activity's second line.
+const RpcStatusToggle = () => {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    call<[], boolean>("get_rpc_status_enabled").then((v) => setOn(!!v)).catch(() => setOn(true));
+  }, []);
+  if (on === null) return null;
+  return (
+    <SR>
+      <ToggleField
+        label={t("rpc_show_status")}
+        description={t("rpc_show_status_desc")}
+        checked={on}
+        onChange={(v: boolean) => { setOn(v); call("set_rpc_status_enabled", v).catch(() => {}); }}
         bottomSeparator="none"
       />
     </SR>
@@ -2427,6 +2448,7 @@ const CfgCatContent = ({ cat }: { cat: CfgCat }) => {
       <CfgHead icon={<IcController />}>{t("config_status")}</CfgHead>
       <StatusAutoToggle />
       <RpcToggle />
+      <RpcStatusToggle />
       <RpcDetectToggle />
       <RpcOverrideField />
       <SR><div style={{fontSize: 11, opacity: 0.65}}>{t("rpc_gfn_native_desc")}</div></SR>
@@ -2705,6 +2727,7 @@ export default definePlugin(() => {
   initVideoRelay();
   startVideoVisibility();
   startPovMenuVisibility();
+  startGameStatus();
   // Préférence + filet de restauration si une session précédente est morte
   // en plein visionnage (délai d'économiseur laissé à 0).
   let hostActive = true;
@@ -2763,7 +2786,9 @@ export default definePlugin(() => {
     const app = Router.MainRunningApp;
     // .catch : pendant une re-init Vesktop (bascule Bureau↔gamemode) le backend
     // rejette (discord_reconnecting) → sans catch, rejet non géré dans le QAM.
-    call("set_rpc", app !== undefined ? app?.display_name : null).catch(() => {});
+    call("set_rpc", app !== undefined ? app?.display_name : null)
+      // Plus: then the new game's status line (set_rpc cleared the old one).
+      .then(() => syncGameStatus(true)).catch(() => {});
     // Rafraîchit la ligne « En jeu » d'un QAM éventuellement ouvert.
     gameListeners.forEach((f) => { try { f(); } catch {} });
   };
@@ -2800,6 +2825,7 @@ export default definePlugin(() => {
       hostActive = false;
       stopVideoVisibility();
       stopPovMenuVisibility();
+      stopGameStatus();
       unpatchMenu();
       routerHook.removeRoute("/discord");
       uninstallClickHook();

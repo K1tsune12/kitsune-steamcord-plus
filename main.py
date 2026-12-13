@@ -2126,6 +2126,15 @@ class Plugin:
     # interrupteur pour couper la détection et un champ pour imposer un titre.
     _rpc_detect = None
     _rpc_override = None
+    # Plus: what the game reports to Steam as Rich Presence ("Exploring Japan"),
+    # read by the frontend from Steam's own friends store and shown as the
+    # activity's second line. Pushes are spaced out: Discord rate limits
+    # presence updates.
+    _rpc_status = ""
+    _rpc_status_enabled = None
+    _rpc_status_sent_at = None
+    _rpc_status_timer = None
+    RPC_STATUS_MIN_INTERVAL = 15
 
     @classmethod
     def _rpc_cfg(cls):
@@ -2143,6 +2152,8 @@ class Plugin:
             cls._rpc_detect = bool(cfg.get("detect_launcher_games", True))
         if cls._rpc_override is None:
             cls._rpc_override = str(cfg.get("override", "") or "")
+        if cls._rpc_status_enabled is None:
+            cls._rpc_status_enabled = bool(cfg.get("show_status", True))
         return cfg
 
     @classmethod
@@ -2155,9 +2166,69 @@ class Plugin:
             with open(cls._RPC_CFG, "w", encoding="utf-8") as f:
                 dump({"enabled": cls._rpc_pref(),
                       "detect_launcher_games": cls._rpc_detect_pref(),
-                      "override": cls._rpc_override_pref()}, f)
+                      "override": cls._rpc_override_pref(),
+                      "show_status": cls._rpc_status_pref()}, f)
         except Exception as e:
             logger.warning(f"save rpc cfg failed: {e!r}")
+
+    @classmethod
+    def _rpc_status_pref(cls):
+        if cls._rpc_status_enabled is None:
+            cls._rpc_cfg()
+        return cls._rpc_status_enabled
+
+    @classmethod
+    async def get_rpc_status_enabled(cls):
+        return cls._rpc_status_pref()
+
+    @classmethod
+    async def set_rpc_status_enabled(cls, enabled):
+        if not isinstance(enabled, bool):
+            return False
+        cls._rpc_status_enabled = enabled
+        cls._rpc_cfg_save()
+        if cls._rpc_game and cls._rpc_pref():
+            await cls._rpc_status_push()
+        return True
+
+    @classmethod
+    async def set_rpc_status(cls, status):
+        """Plus: the running game's Steam Rich Presence text, from the frontend."""
+        if not isinstance(status, str):
+            return False
+        status = " ".join(status.split())[:128]
+        if status == cls._rpc_status:
+            return True
+        cls._rpc_status = status
+        if cls._rpc_game and cls._rpc_pref() and cls._rpc_status_pref():
+            cls._rpc_status_push_soon()
+        return True
+
+    @classmethod
+    def _rpc_status_push_soon(cls):
+        # One pending push carries the latest text, at most every
+        # RPC_STATUS_MIN_INTERVAL seconds.
+        if cls._rpc_status_timer is not None:
+            return
+        import asyncio
+        loop = asyncio.get_running_loop()
+        last = cls._rpc_status_sent_at
+        wait = 0.0 if last is None else max(0.0, last + cls.RPC_STATUS_MIN_INTERVAL - loop.time())
+
+        def fire():
+            cls._rpc_status_timer = None
+            create_task(cls._rpc_status_push())
+        cls._rpc_status_timer = loop.call_later(wait, fire)
+
+    @classmethod
+    async def _rpc_status_push(cls):
+        import asyncio
+        cls._rpc_status_sent_at = asyncio.get_running_loop().time()
+        try:
+            await cls.evt_handler.send_client(await cls._rpc_payload())
+        except Exception:
+            # Discord off or restarting: set_rpc replays the state on reconnect.
+            pass
 
     @classmethod
     def _rpc_detect_pref(cls):
@@ -2342,6 +2413,7 @@ class Plugin:
             report = {"game": None, "reason": "not_gfn", "source": None}
         cls._rpc_cloud_status = report
         return {"type": "$rpc", "game": game, "started_at": cls._rpc_since if game else None,
+                "status": cls._rpc_status if game and cls._rpc_status_pref() else "",
                 "procs": _running_executables() if game and detect and not override and not is_geforce_launcher(game) else [],
                 "detect": detect, "override": override, "cloud_game": report.get("game")}
 
@@ -2352,6 +2424,8 @@ class Plugin:
             from time import time as _now
             cls._rpc_game = game
             cls._rpc_since = int(_now() * 1000) if game else None
+            # Plus: never show the previous game's status under a new game.
+            cls._rpc_status = ""
         if not cls._rpc_pref():
             return
         # #41 : on joint les exécutables vivants pour que le client puisse

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **What you are doing in the game**: the game's own Steam status (for example "Exploring Japan" in Forza Horizon 6) shows under the game name in your Discord activity, in Steam's language, and follows it as it changes. A **Show what I'm doing in the game** switch under Discord status turns it off. Games that send no status show the game name only.
+
 ## 1.4.0 - 2026-12-07
 
 Brings in Steamcord 1.49.2 to 1.49.5, plus fixes from a full audit of the plugin.
