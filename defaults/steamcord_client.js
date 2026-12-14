@@ -2259,8 +2259,11 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         // rejects details shorter than 2 characters.
                                         const status = data.game && typeof data.status === "string" ? data.status.trim().slice(0, 128) : "";
                                         const details = status.length >= 2 ? status : undefined;
+                                        // Plus: the device line ("On Steam Deck"), in Steamcord's language.
+                                        const device = data.game && typeof data.device === "string" ? data.device.trim().slice(0, 64) : "";
+                                        const state = device.length >= 2 ? device : undefined;
                                         const same = data.game ? appId + "|" + rpcName : "";
-                                        const sig = same + "|" + paused + (details ? "|" + details : "");
+                                        const sig = same + "|" + paused + (details ? "|" + details : "") + (state ? "|~" + state : "");
                                         if (sig === window.__sc_lastRpcSig) return;
                                         // Same game (a new status line or a wake-up) keeps the timer.
                                         const sameGame = same !== "" && same === window.__sc_lastRpcGame;
@@ -2288,6 +2291,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                             application_id: appId,
                                             name: rpcName,
                                             details,
+                                            state,
                                             type: 0, // Playing
                                             flags: 1, // INSTANCE
                                             timestamps: startAt ? { start: startAt } : undefined,
@@ -2297,7 +2301,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                             socketId: "steamcord-rpc",
                                             activity,
                                         });
-                                        console.log("[Steamcord] RPC → " + (data.game ? "Playing " + rpcName + (details ? " / " + details : "") + " (app " + appId + ")" + (rpcName !== data.game ? " [processus ; Steam disait " + data.game + "]" : "") : "effacé"));
+                                        console.log("[Steamcord] RPC → " + (data.game ? "Playing " + rpcName + (details ? " / " + details : "") + (state ? " / " + state : "") + " (app " + appId + ")" + (rpcName !== data.game ? " [processus ; Steam disait " + data.game + "]" : "") : "effacé"));
                                     } catch (e) {
                                         console.error("[Steamcord] RPC échec:", e);
                                     }

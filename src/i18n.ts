@@ -7,7 +7,7 @@ type Dict = Record<string, string>;
 
 const STEAM_MAP: Record<string, Locale> = {
   english: "en", french: "fr", german: "de",
-  spanish: "es", portuguese: "pt", italian: "it",
+  spanish: "es", latam: "es", portuguese: "pt", brazilian: "pt", italian: "it",
   dutch: "nl", polish: "pl", russian: "ru",
 };
 const NAV_MAP: Record<string, Locale> = {
@@ -60,8 +60,15 @@ function detectLocale(): Locale {
 
 let _locale: Locale | null = null;
 
+/** The language Steamcord shows, after the manual choice or auto-detection. */
+export function currentLocale(): Locale {
+  if (_locale === null) _locale = detectLocale();
+  return _locale;
+}
+
 const T: Record<Locale, Dict> = {
   en: {
+    rpc_on_steam_deck: "On Steam Deck",
     overlay_pos_custom: "Custom",
     overlay_offset_x: "Horizontal offset",
     overlay_offset_y: "Vertical offset",
@@ -286,7 +293,9 @@ const T: Record<Locale, Dict> = {
     now_playing: "Playing",
     rpc_show_game_desc: "Display the game you're playing as your Discord activity (Rich Presence).",
     rpc_show_status: "Show what I'm doing in the game",
-    rpc_show_status_desc: "Adds the game's own Steam status (for example \"Exploring Japan\") under the game name, in Steam's language.",
+    rpc_show_status_desc: "Adds the game's own Steam status (for example \"Exploring Japan\") under the game name, in the language chosen in Steamcord.",
+    rpc_show_device: "Show that I'm playing on the Steam Deck",
+    rpc_show_device_desc: "Adds \"On Steam Deck\" to the activity, in the language chosen in Steamcord.",
     menu_entry: "Steamcord in the Steam menu",
     menu_entry_desc: "Show the Steamcord entry in Steam's main menu. The Quick Access panel stays available either way.",
     external_links: "Open links in the external browser",
@@ -495,6 +504,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} is installed. Close and reopen the Quick Access menu to load it.",
   },
   fr: {
+    rpc_on_steam_deck: "Sur Steam Deck",
     stream_audio_mute: "Couper le son du stream",
     stream_audio_unmute: "Réactiver le son du stream",
 
@@ -919,6 +929,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} est installé. Ferme puis rouvre le menu d'accès rapide pour le charger.",
   },
   de: {
+    rpc_on_steam_deck: "Auf dem Steam Deck",
     stream_audio_mute: "Stream-Ton stummschalten",
     stream_audio_unmute: "Stream-Ton einschalten",
 
@@ -1330,6 +1341,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} ist installiert. Schließe das Schnellzugriffsmenü und öffne es erneut, um es zu laden.",
   },
   es: {
+    rpc_on_steam_deck: "En Steam Deck",
     stream_audio_mute: "Silenciar audio del stream",
     stream_audio_unmute: "Activar audio del stream",
 
@@ -1741,6 +1753,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} está instalado. Cierra y vuelve a abrir el menú de acceso rápido para cargarlo.",
   },
   it: {
+    rpc_on_steam_deck: "Su Steam Deck",
     stream_audio_mute: "Disattiva audio del flusso",
     stream_audio_unmute: "Riattiva audio del flusso",
 
@@ -2152,6 +2165,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} è installato. Chiudi e riapri il menu di accesso rapido per caricarlo.",
   },
   pt: {
+    rpc_on_steam_deck: "No Steam Deck",
     overlay_pos_custom: "Personalizada",
     overlay_offset_x: "Deslocamento horizontal",
     overlay_offset_y: "Deslocamento vertical",
@@ -2548,7 +2562,9 @@ const T: Record<Locale, Dict> = {
     rpc_show_game: "Mostrar o jogo atual no Discord",
     rpc_show_game_desc: "Mostra o jogo que você está jogando como sua atividade no Discord (Rich Presence).",
     rpc_show_status: "Mostrar o que estou fazendo no jogo",
-    rpc_show_status_desc: "Mostra o status do próprio jogo no Steam (por exemplo \"Explorando o Japão\") abaixo do nome do jogo, no idioma do Steam.",
+    rpc_show_status_desc: "Mostra o status do próprio jogo no Steam (por exemplo \"Explorando o Japão\") abaixo do nome do jogo, no idioma escolhido no Steamcord.",
+    rpc_show_device: "Mostrar que estou jogando no Steam Deck",
+    rpc_show_device_desc: "Acrescenta \"No Steam Deck\" à atividade, no idioma escolhido no Steamcord.",
     menu_entry: "Steamcord no menu do Steam",
     menu_entry_desc: "Mostra a entrada Steamcord no menu principal do Steam. O painel de acesso rápido continua disponível em qualquer caso.",
     external_links: "Abrir links no navegador externo",
@@ -2587,6 +2603,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "O Steamcord {v} está instalado. Feche e abra de novo o menu de acesso rápido para carregá-lo.",
   },
   nl: {
+    rpc_on_steam_deck: "Op Steam Deck",
     stream_audio_mute: "Streamgeluid dempen",
     stream_audio_unmute: "Streamgeluid inschakelen",
 
@@ -2998,6 +3015,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} is geïnstalleerd. Sluit het snelmenu en open het opnieuw om het te laden.",
   },
   pl: {
+    rpc_on_steam_deck: "Na Steam Deck",
     stream_audio_mute: "Wycisz dźwięk transmisji",
     stream_audio_unmute: "Włącz dźwięk transmisji",
 
@@ -3409,6 +3427,7 @@ const T: Record<Locale, Dict> = {
     update_done_note: "Steamcord {v} jest zainstalowany. Zamknij i otwórz ponownie menu szybkiego dostępu, aby go wczytać.",
   },
   ru: {
+    rpc_on_steam_deck: "На Steam Deck",
     stream_audio_mute: "Выключить звук трансляции",
     stream_audio_unmute: "Включить звук трансляции",
 

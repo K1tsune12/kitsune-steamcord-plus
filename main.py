@@ -2151,6 +2151,9 @@ class Plugin:
     _rpc_status_sent_at = None
     _rpc_status_timer = None
     RPC_STATUS_MIN_INTERVAL = 15
+    # Plus: the device the game runs on ("On Steam Deck"), the activity's third line.
+    _rpc_device = ""
+    _rpc_device_enabled = None
 
     @classmethod
     def _rpc_cfg(cls):
@@ -2170,6 +2173,8 @@ class Plugin:
             cls._rpc_override = str(cfg.get("override", "") or "")
         if cls._rpc_status_enabled is None:
             cls._rpc_status_enabled = bool(cfg.get("show_status", True))
+        if cls._rpc_device_enabled is None:
+            cls._rpc_device_enabled = bool(cfg.get("show_device", True))
         return cfg
 
     @classmethod
@@ -2183,7 +2188,8 @@ class Plugin:
                 dump({"enabled": cls._rpc_pref(),
                       "detect_launcher_games": cls._rpc_detect_pref(),
                       "override": cls._rpc_override_pref(),
-                      "show_status": cls._rpc_status_pref()}, f)
+                      "show_status": cls._rpc_status_pref(),
+                      "show_device": cls._rpc_device_pref()}, f)
         except Exception as e:
             logger.warning(f"save rpc cfg failed: {e!r}")
 
@@ -2208,15 +2214,38 @@ class Plugin:
         return True
 
     @classmethod
-    async def set_rpc_status(cls, status):
-        """Plus: the running game's Steam Rich Presence text, from the frontend."""
-        if not isinstance(status, str):
+    def _rpc_device_pref(cls):
+        if cls._rpc_device_enabled is None:
+            cls._rpc_cfg()
+        return cls._rpc_device_enabled
+
+    @classmethod
+    async def get_rpc_device_enabled(cls):
+        return cls._rpc_device_pref()
+
+    @classmethod
+    async def set_rpc_device_enabled(cls, enabled):
+        if not isinstance(enabled, bool):
+            return False
+        cls._rpc_device_enabled = enabled
+        cls._rpc_cfg_save()
+        if cls._rpc_game and cls._rpc_pref():
+            await cls._rpc_status_push()
+        return True
+
+    @classmethod
+    async def set_rpc_status(cls, status, device=""):
+        """Plus: the running game's Steam Rich Presence text and the device line
+        ("On Steam Deck"), from the frontend, already in Steamcord's language."""
+        if not isinstance(status, str) or not isinstance(device, str):
             return False
         status = " ".join(status.split())[:128]
-        if status == cls._rpc_status:
-            return True
-        cls._rpc_status = status
-        if cls._rpc_game and cls._rpc_pref() and cls._rpc_status_pref():
+        device = " ".join(device.split())[:64]
+        # Only a change Discord would show is pushed.
+        shown = ((status != cls._rpc_status and cls._rpc_status_pref())
+                 or (device != cls._rpc_device and cls._rpc_device_pref()))
+        cls._rpc_status, cls._rpc_device = status, device
+        if shown and cls._rpc_game and cls._rpc_pref():
             cls._rpc_status_push_soon()
         return True
 
@@ -2433,6 +2462,7 @@ class Plugin:
                 "started_at": cls._rpc_since + paused if game and cls._rpc_since else None,
                 "paused_ms": paused,
                 "status": cls._rpc_status if game and cls._rpc_status_pref() else "",
+                "device": cls._rpc_device if game and cls._rpc_device_pref() else "",
                 "procs": _running_executables() if game and detect and not override and not is_geforce_launcher(game) else [],
                 "detect": detect, "override": override, "cloud_game": report.get("game")}
 

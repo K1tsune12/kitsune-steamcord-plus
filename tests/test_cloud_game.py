@@ -138,6 +138,7 @@ class CloudRpcTests(unittest.IsolatedAsyncioTestCase):
         self.p._rpc_detect_pref=Mock(return_value=True)
         self.p._rpc_override_pref=Mock(return_value='')
         self.p._rpc_status, self.p._rpc_status_pref = '', Mock(return_value=True)
+        self.p._rpc_device, self.p._rpc_device_pref = '', Mock(return_value=True)
         self.detector=Mock(return_value={'game':'Portal 2', 'reason':'detected', 'source':'x11-title'})
         self.mods = {'discord_client.cloud_game':types.SimpleNamespace(is_geforce_launcher=cloud.is_geforce_launcher, detect_geforce_game=self.detector),
                      'vesktop':types.SimpleNamespace(_user_env=lambda:{'DISPLAY':':0'},_steam_display_env=lambda:{'DISPLAY':':7','XAUTHORITY':'current'})}

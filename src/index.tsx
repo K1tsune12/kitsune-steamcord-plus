@@ -838,6 +838,26 @@ const RpcDetectToggle = () => {
   );
 };
 
+// Plus: "On Steam Deck" as the activity's third line.
+const RpcDeviceToggle = () => {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    call<[], boolean>("get_rpc_device_enabled").then((v) => setOn(!!v)).catch(() => setOn(true));
+  }, []);
+  if (on === null) return null;
+  return (
+    <SR>
+      <ToggleField
+        label={t("rpc_show_device")}
+        description={t("rpc_show_device_desc")}
+        checked={on}
+        onChange={(v: boolean) => { setOn(v); call("set_rpc_device_enabled", v).catch(() => {}); }}
+        bottomSeparator="none"
+      />
+    </SR>
+  );
+};
+
 // Plus: the game's own Steam status ("Exploring Japan") as the activity's second line.
 const RpcStatusToggle = () => {
   const [on, setOn] = useState<boolean | null>(null);
@@ -2449,6 +2469,7 @@ const CfgCatContent = ({ cat }: { cat: CfgCat }) => {
       <StatusAutoToggle />
       <RpcToggle />
       <RpcStatusToggle />
+      <RpcDeviceToggle />
       <RpcDetectToggle />
       <RpcOverrideField />
       <SR><div style={{fontSize: 11, opacity: 0.65}}>{t("rpc_gfn_native_desc")}</div></SR>

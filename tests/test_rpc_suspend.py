@@ -25,6 +25,7 @@ class RpcSuspendTests(unittest.IsolatedAsyncioTestCase):
         self.p._rpc_override_pref = Mock(return_value='')
         # Plus: the game status line is part of the payload.
         self.p._rpc_status, self.p._rpc_status_pref = '', Mock(return_value=True)
+        self.p._rpc_device, self.p._rpc_device_pref = '', Mock(return_value=True)
 
     async def start(self, game):
         self.p._rpc_pref.return_value = False   # pas de client Discord ici

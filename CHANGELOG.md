@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 - 2026-12-13
+
+### New
+
+- **On Steam Deck** (Plus edition): the Discord activity gets a third line saying the game runs on a Steam Deck, taken from Steam's own device information. A **Show that I'm playing on the Steam Deck** switch under Discord status turns it off.
+- **Game status in Steamcord's language** (Plus edition): the game's Steam status now follows the language chosen in Steamcord instead of Steam's. Steam keeps its own language and English; other languages come from Steam's public Web API, once per game, and go through Steam's own translator, so the values a game fills in (a region, a car) still come out right.
+- Steam set to Brazilian Portuguese or Latin American Spanish now picks Portuguese or Spanish for Steamcord's automatic language.
+
 ## 1.5.0 - 2026-12-13
 
 Brings in Steamcord 1.49.6 to 1.49.9, plus a new Plus feature.

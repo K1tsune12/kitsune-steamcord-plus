@@ -96,6 +96,27 @@ test('game status is the second line, updates alone and keeps the play timer',as
  assert.equal(f.errors.length,0);
 });
 
+// Plus: the device ("On Steam Deck") becomes the activity's third line.
+test('device line is the third line and updates alone',async()=>{
+ const f=dispatcher();
+ await f.send({game:'Portal 2',status:'Exploring Japan',device:'On Steam Deck'});
+ assert.equal(f.updates.at(-1).activity.details,'Exploring Japan');
+ assert.equal(f.updates.at(-1).activity.state,'On Steam Deck');
+ const began=f.updates.at(-1).activity.timestamps.start;
+ await f.send({game:'Portal 2',status:'Exploring Japan',device:'On Steam Deck'});
+ assert.equal(f.updates.length,1,'same lines are not redispatched');
+ await f.send({game:'Portal 2',status:'Exploring Japan',device:'No Steam Deck'});
+ assert.equal(f.updates.length,2,'a new language is redispatched');
+ assert.equal(f.updates.at(-1).activity.state,'No Steam Deck');
+ assert.equal(f.updates.at(-1).activity.timestamps.start,began,'a device line change is not a new game');
+ await f.send({game:'Portal 2',status:'Exploring Japan',device:''});
+ assert.equal(f.updates.at(-1).activity.state,undefined,'no device: two lines');
+ await f.send({game:'Portal 2',status:'',device:'On Steam Deck'});
+ assert.equal(f.updates.at(-1).activity.details,undefined);
+ assert.equal(f.updates.at(-1).activity.state,'On Steam Deck','the device line does not need a status');
+ assert.equal(f.errors.length,0);
+});
+
 test('a status change keeps the timer of a substituted cloud game',async()=>{
  const f=dispatcher();
  await f.send({game:'GeForce NOW',cloud_game:'Portal 2'});
