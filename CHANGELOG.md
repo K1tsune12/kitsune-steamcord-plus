@@ -2,19 +2,15 @@
 
 ## 1.6.0 - 2026-12-13
 
+Brings in Steamcord 1.49.6 to 1.49.9, plus new Plus features for the Discord activity. Replaces 1.5.0, released the same day.
+
 ### New
 
-- **On Steam Deck** (Plus edition): the Discord activity gets a third line saying the game runs on a Steam Deck, taken from Steam's own device information. A **Show that I'm playing on the Steam Deck** switch under Discord status turns it off.
-- **Game status in Steamcord's language** (Plus edition): the game's Steam status now follows the language chosen in Steamcord instead of Steam's. Steam keeps its own language and English; other languages come from Steam's public Web API, once per game, and go through Steam's own translator, so the values a game fills in (a region, a car) still come out right.
+- **What you are doing in the game** (Plus edition): the game's own Steam status (for example "Exploring Japan" in Forza Horizon 6) shows under the game name in your Discord activity and follows it as it changes. A **Show what I'm doing in the game** switch under Discord status turns it off. Games that send no status show the game name only.
+- **In Steamcord's language** (Plus edition): the status follows the language chosen in Steamcord. Steam keeps its own language and English; other languages come from Steam's public Web API, once per game, and go through Steam's own translator, so the values a game fills in (a region, a car) still come out right.
+- **On Steam Deck** (Plus edition): a third line says the game runs on a Steam Deck, taken from Steam's own device information. A **Show that I'm playing on the Steam Deck** switch turns it off.
 - Steam set to Brazilian Portuguese or Latin American Spanish now picks Portuguese or Spanish for Steamcord's automatic language.
-
-## 1.5.0 - 2026-12-13
-
-Brings in Steamcord 1.49.6 to 1.49.9, plus a new Plus feature.
-
-### New
-
-- **What you are doing in the game** (Plus edition): the game's own Steam status (for example "Exploring Japan" in Forza Horizon 6) shows under the game name in your Discord activity, in Steam's language, and follows it as it changes. A **Show what I'm doing in the game** switch under Discord status turns it off. Games that send no status show the game name only.
+- On a PC, the [SteamGameStatus](https://github.com/K1tsune12/vencord-steam-game-status) Vencord plugin shows the same lines, and stays quiet while the Steam Deck already shows the game.
 
 ### Fixes (from Steamcord)
 
