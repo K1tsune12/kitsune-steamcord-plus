@@ -194,20 +194,44 @@ def _shim_pid_path():
     return os.path.join(_runtime_dir(), "steamcord-portal-shim.pid")
 
 
+def _proc_pid(*names):
+    """PID d'un process dont le comm est dans `names`, ou None (scan /proc)."""
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return None
+    for name in entries:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/comm", encoding="utf-8") as f:
+                if f.read().strip() in names:
+                    return int(name)
+        except OSError:
+            continue
+    return None
+
+
 def _proc_running(*names):
     """True si un process dont le comm est dans `names` tourne (scan /proc)."""
+    return _proc_pid(*names) is not None
+
+
+def _comm_of(pid):
     try:
-        for p in Path("/proc").iterdir():
-            if not p.name.isdigit():
-                continue
-            try:
-                if (p / "comm").read_text().strip() in names:
-                    return True
-            except OSError:
-                continue
-    except Exception:
-        pass
-    return False
+        with open(f"/proc/{pid}/comm", encoding="utf-8") as f:
+            return f.read().strip()
+    except (OSError, TypeError):
+        return None
+
+
+# Plus: the loops below ask every 3 s, and a full /proc scan costs ~15 ms while
+# a Proton game runs (measured on a Steam Deck: ~390 file reads per second for
+# this check alone). The answer only changes when the compositor it was based
+# on exits, so it is kept while that process lives, and found again from
+# scratch at least every MODE_RECHECK_S seconds.
+MODE_RECHECK_S = 30.0
+_mode_memo = None  # (pid, comm, game mode, time.monotonic())
 
 
 def in_game_mode():
@@ -216,9 +240,19 @@ def in_game_mode():
     gamemode, et un gamescope imbriqué par-jeu peut tourner sous KWin (= bureau
     quand même) — même logique que main.py:get_share_env. Se tromper ici =
     voler le nom portail au bureau et casser le partage d'écran du DE."""
-    if _proc_running("kwin_wayland", "kwin_x11"):
-        return False
-    return _proc_running("gamescope", "gamescope-wl")
+    global _mode_memo
+    memo = _mode_memo
+    if (memo is not None and time.monotonic() - memo[3] < MODE_RECHECK_S
+            and _comm_of(memo[0]) == memo[1]):
+        return memo[2]
+    pid = _proc_pid("kwin_wayland", "kwin_x11")
+    game = False
+    if pid is None:
+        pid = _proc_pid("gamescope", "gamescope-wl")
+        game = pid is not None
+    comm = _comm_of(pid) if pid is not None else None
+    _mode_memo = (pid, comm, game, time.monotonic()) if comm else None
+    return game
 
 
 # ── gamescope PipeWire node ──────────────────────────────────────────────────

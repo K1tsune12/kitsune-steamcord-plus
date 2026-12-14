@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+- Lighter background checks while you play. The game mode and desktop checks used to scan every running process every 3 to 5 seconds (about 15 ms each time with a Proton game open, measured on a Steam Deck). They now keep their answer while the same compositor runs and do a full check every 30 seconds at most, so a switch between Game Mode and Desktop Mode is still seen right away.
+- The Steam account check no longer re-reads Steam's files every 5 seconds: it reads them again only when they change.
+
 ## 1.6.0 - 2026-12-13
 
 Brings in Steamcord 1.49.6 to 1.49.9, plus new Plus features for the Discord activity. Replaces 1.5.0, released the same day.

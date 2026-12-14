@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import time
 from asyncio import sleep, create_subprocess_exec
 from subprocess import DEVNULL, PIPE
 from pathlib import Path
@@ -117,16 +118,46 @@ def proc_running(comm=None, cmdline=None):
     return bool(proc_pids(comm=comm, cmdline=cmdline))
 
 
+_DESKTOPS = ("kwin_wayland|kwin_x11|gnome-shell|sway|Hyprland|"
+             "xfwm4|cinnamon|mutter|openbox|i3|bspwm|qtile|labwc|"
+             "wayfire|niri|weston|marco|xfce4-session|lxqt-session")
+_GAMESCOPES = "gamescope|gamescope-wl"
+
+# Plus: a full /proc scan costs ~15 ms while a Proton game runs (439 processes,
+# measured on a Steam Deck), and several loops ask every few seconds. The answer
+# only changes when the compositor it was based on exits, so it is kept while
+# that process lives, and found again from scratch at least every
+# SESSION_RECHECK_S seconds. Checking one PID costs ~0.03 ms.
+SESSION_RECHECK_S = 30.0
+_session_memo = None  # (pid, comm, desktop, time.monotonic())
+
+
+def _comm_of(pid):
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8") as f:
+            return f.read().strip()
+    except (OSError, TypeError):
+        return None
+
+
 def desktop_session():
     """Un gamescope imbriqué dans un bureau n'est pas le mode Jeu de Steam."""
+    global _session_memo
     if host.WINDOWS:
         return False
+    memo = _session_memo
+    if (memo is not None and time.monotonic() - memo[3] < SESSION_RECHECK_S
+            and _comm_of(memo[0]) == memo[1]):
+        return memo[2]
     # Tester les bureaux avant gamescope, qui peut tourner comme sous-fenêtre.
-    if proc_running(comm="kwin_wayland|kwin_x11|gnome-shell|sway|Hyprland|"
-                         "xfwm4|cinnamon|mutter|openbox|i3|bspwm|qtile|labwc|"
-                         "wayfire|niri|weston|marco|xfce4-session|lxqt-session"):
-        return True
-    return not proc_running(comm="gamescope|gamescope-wl")
+    pids = proc_pids(comm=_DESKTOPS)
+    desktop = True
+    if not pids:
+        pids = proc_pids(comm=_GAMESCOPES)
+        desktop = not pids
+    comm = _comm_of(pids[0]) if pids else None
+    _session_memo = (pids[0], comm, desktop, time.monotonic()) if comm else None
+    return desktop
 
 
 def proc_kill(cmdline, sig=None):
@@ -201,7 +232,37 @@ _STEAM_ROOTS = ("~/.steam/steam", "~/.local/share/Steam", "~/.steam/root")
 _STEAM_EPOCH = 76561197960265728
 
 
+# Plus: the account watcher asks every 5 s; both files only change when the
+# Steam session does, so the parsed answer is kept until one of them changes.
+_account_memo = None  # (files signature, account id)
+
+
+def _files_signature(paths):
+    sig = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            sig.append((p, st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append((p, None, None))
+    return tuple(sig)
+
+
 def steam_account_id():
+    """AccountID of the active Steam session, re-read only when Steam's files change."""
+    global _account_memo
+    if host.WINDOWS:
+        return vesktop_win.steam_account_id()
+    sig = _files_signature([str(Path.home() / ".steam/registry.vdf")] + [
+        os.path.join(os.path.expanduser(r), "config/loginusers.vdf") for r in _STEAM_ROOTS])
+    if _account_memo is not None and _account_memo[0] == sig:
+        return _account_memo[1]
+    account = _steam_account_id_uncached()
+    _account_memo = (sig, account)
+    return account
+
+
+def _steam_account_id_uncached():
     """AccountID (32-bit, as string) of the ACTIVE Steam session.
 
     Steam CHANGED both files it used to be read from (seen 2026-08-25):
