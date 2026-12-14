@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.3 - 2026-12-31
+
+### Performance
+
+- Lighter background checks while you play. The game mode and desktop checks used to scan every running process every 3 to 5 seconds (about 15 ms each time with a Proton game open, measured on a Steam Deck). They now keep their answer while the same compositor runs and do a full check every 30 seconds at most, so a switch between Game Mode and Desktop Mode is still seen right away.
+- The Steam account check no longer re-reads Steam's files every 5 seconds: it reads them again only when they change.
+
 ## 1.7.2 - 2026-12-29
 
 - Starting before Discord is up no longer writes an error to the Decky log.
