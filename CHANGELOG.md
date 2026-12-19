@@ -21,7 +21,7 @@ Brings in Steamcord 1.49.10 to 1.56.0, checked on the new Steam client (December
 - The server member list works again after a Discord change, and the sliders use Steamcord's color again after a Steam change.
 
 ### Plus
-- The device line in the Discord activity follows the device Steamcord runs on: "On Steam Deck" on a Steam Deck, "On Steam Machine" on any other device in Game Mode (a PS5 running Bazzite, a living room PC). Under **Show the device I'm playing on**, **Device name** switches to **Custom** to show your own text, such as "On my PS5". Each device keeps its own choice.
+- The device line in the Discord activity follows the device Steamcord runs on: "On Steam Deck" on a Steam Deck, "On PS5 with SteamOS" on a PlayStation 5 running Bazzite, "On SteamOS" on any other device in Game Mode. Under **Show the device I'm playing on**, **Device name** switches to **Custom** to show your own text, such as "On my PS5". Each device keeps its own choice.
 - Everything Plus keeps working in the new layout: custom overlay position, server nicknames, language picker, pt-BR, the game status and device lines in the Discord activity.
 - The power button moved to the end of the row with your name and status at the top of the Quick Access menu, so turning Discord off is still one press away. It is also in the call card of the expanded view.
 - The status sync still waits for a logged-in Discord before it sends anything.

@@ -114,12 +114,12 @@ class RpcStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.p._rpc_device_pref(), 'read back after a restart')
 
     async def test_device_name_is_automatic_or_typed_and_saved(self):
-        self.p._device_kind_cache = 'steam_machine'
+        self.p._device_kind_cache = 'steamos'
         self.assertEqual(await self.p.get_rpc_device_info(),
-                         {'kind': 'steam_machine', 'mode': 'auto', 'name': ''})
+                         {'kind': 'steamos', 'mode': 'auto', 'name': ''})
         self.assertTrue(await self.p.set_rpc_device_name('custom', '  No   meu PS5 '))
         self.assertEqual(await self.p.get_rpc_device_info(),
-                         {'kind': 'steam_machine', 'mode': 'custom', 'name': 'No meu PS5'})
+                         {'kind': 'steamos', 'mode': 'custom', 'name': 'No meu PS5'})
         self.assertFalse(await self.p.set_rpc_device_name('other', 'x'))
         self.assertFalse(await self.p.set_rpc_device_name('custom', None))
         self.assertTrue(await self.p.set_rpc_device_name('custom', 'x' * 100))
@@ -135,7 +135,7 @@ class RpcStatusTests(unittest.IsolatedAsyncioTestCase):
         with open(self.p._RPC_CFG, 'w', encoding='utf-8') as f:
             json.dump({'device_mode': 'weird', 'device_name': 42}, f)
         self.p._rpc_device_mode = self.p._rpc_device_name = None
-        self.assertEqual(await self.p.get_rpc_device_info(), {'kind': 'steam_machine', 'mode': 'auto', 'name': '42'})
+        self.assertEqual(await self.p.get_rpc_device_info(), {'kind': 'steamos', 'mode': 'auto', 'name': '42'})
 
     def test_device_kind_reads_the_hardware(self):
         import builtins
@@ -143,8 +143,10 @@ class RpcStatusTests(unittest.IsolatedAsyncioTestCase):
         for dmi, want in (({'sys_vendor': 'Valve', 'product_name': 'Jupiter'}, 'steam_deck'),
                           ({'sys_vendor': 'Valve', 'product_name': 'Galileo\n'}, 'steam_deck'),
                           ({'board_vendor': 'Valve', 'product_name': 'Galileo'}, 'steam_deck'),
-                          ({'sys_vendor': 'Sony Interactive Entertainment', 'product_name': 'PS5'}, 'steam_machine'),
-                          ({}, 'steam_machine')):
+                          ({'sys_vendor': 'Sony Interactive Entertainment', 'product_name': 'PlayStation 5'}, 'ps5'),
+                          ({'sys_vendor': 'Sony Interactive Entertainment', 'product_name': 'PS5'}, 'steamos'),
+                          ({'sys_vendor': 'ASUSTeK', 'product_name': 'Jupiter'}, 'steamos'),
+                          ({}, 'steamos')):
             def fake_open(path, *a, **k):
                 name = str(path).rsplit('/', 1)[-1]
                 if str(path).startswith('/sys/class/dmi/id/'):

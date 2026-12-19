@@ -41,8 +41,9 @@ const context = {
   clearInterval: (id) => intervals.delete(id),
   fetch: (url) => { fetches.push(url); return pendingFetch = Promise.resolve({ ok: true, json: async () => ({ response: { token_lists: [{ language: "french", tokens: [{ name: "#RP_REGION", value: "Explore la région de %region%" }] }] } }) }); },
   require: (n) => n === "@decky/api" ? { call: async (...a) => { if (a[0] !== "get_rpc_device_info") calls.push(a); return true; } }
-    : n === "./i18n" ? { currentLocale: () => locale, t: (k) => (k === "rpc_on_steam_machine"
-      ? { pt: "Na Steam Machine", en: "On Steam Machine", fr: "Sur Steam Machine" }
+    : n === "./i18n" ? { currentLocale: () => locale, t: (k) => (k === "rpc_on_ps5"
+      ? { pt: "No PS5 com SteamOS", en: "On PS5 with SteamOS", fr: "Sur PS5 avec SteamOS" }
+      : k === "rpc_on_steamos" ? { pt: "No SteamOS", en: "On SteamOS", fr: "Sur SteamOS" }
       : { pt: "No Steam Deck", en: "On Steam Deck", fr: "Sur Steam Deck" })[locale] } : {},
 };
 vm.runInNewContext(out, context);
@@ -89,9 +90,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   // Plus: the backend's answer wins over Steam's device type (a PS5 on
   // Bazzite may call itself a Steam Deck), and a typed name wins over both.
   persona.m_eGamingDeviceType = 544;
-  gs.setDeviceInfo({ kind: "steam_machine", mode: "auto", name: "" });
-  assert.deepEqual(calls.at(-1), ["set_rpc_status", "Explore la région de Minamino", "Sur Steam Machine"]);
-  gs.setDeviceInfo({ kind: "steam_machine", mode: "custom", name: "  Sur ma PS5 " });
+  gs.setDeviceInfo({ kind: "steamos", mode: "auto", name: "" });
+  assert.deepEqual(calls.at(-1), ["set_rpc_status", "Explore la région de Minamino", "Sur SteamOS"]);
+  gs.setDeviceInfo({ kind: "steamos", mode: "custom", name: "  Sur ma PS5 " });
   assert.deepEqual(calls.at(-1), ["set_rpc_status", "Explore la région de Minamino", "Sur ma PS5"]);
   gs.setDeviceInfo({ kind: "steam_deck", mode: "custom", name: "  " });
   assert.equal(gs.readDevice(), "Sur Steam Deck", "an empty typed name falls back to the automatic one");
@@ -99,7 +100,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   assert.equal(gs.readDevice(), "Sur Steam Deck", "Windows: Steam's own device type");
   persona.m_eGamingDeviceType = 1;
   assert.equal(gs.readDevice(), "", "a Windows PC: no device line");
-  assert.equal(gs.autoDeviceText("steam_machine"), "Sur Steam Machine");
+  assert.equal(gs.autoDeviceText("steamos"), "Sur SteamOS");
+  assert.equal(gs.autoDeviceText("ps5", 544), "Sur PS5 avec SteamOS", "a PS5 is named even if Steam says Steam Deck");
 
   // No status at all.
   locale = "pt"; rp.delete("steam_display"); persona.status = "";

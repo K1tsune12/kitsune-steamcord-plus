@@ -115,10 +115,11 @@ export function loadDeviceInfo() {
     .catch(() => {});
 }
 
-// The automatic text for a device kind ("On Steam Deck", "On Steam Machine").
+// The automatic text for a device kind ("On Steam Deck", "On SteamOS").
 export function autoDeviceText(kind: string | undefined, steamDevice?: number): string {
   if (kind === "steam_deck") return t("rpc_on_steam_deck");
-  if (kind === "steam_machine") return t("rpc_on_steam_machine");
+  if (kind === "ps5") return t("rpc_on_ps5");
+  if (kind === "steamos") return t("rpc_on_steamos");
   // Windows, or the backend has not answered yet: trust Steam's own device type.
   return steamDevice === DEVICE_STEAM_DECK ? t("rpc_on_steam_deck") : "";
 }

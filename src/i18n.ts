@@ -69,7 +69,8 @@ export function currentLocale(): Locale {
 const T: Record<Locale, Dict> = {
   en: {
     rpc_on_steam_deck: "On Steam Deck",
-    rpc_on_steam_machine: "On Steam Machine",
+    rpc_on_steamos: "On SteamOS",
+    rpc_on_ps5: "On PS5 with SteamOS",
     overlay_pos_custom: "Custom",
     overlay_offset_x: "Horizontal offset",
     overlay_offset_y: "Vertical offset",
@@ -308,7 +309,7 @@ const T: Record<Locale, Dict> = {
     rpc_show_status: "Show what I'm doing in the game",
     rpc_show_status_desc: "Adds the game's own Steam status (for example \"Exploring Japan\") under the game name, in the language chosen in Steamcord.",
     rpc_show_device: "Show the device I'm playing on",
-    rpc_show_device_desc: "Adds the device to the activity (\"On Steam Deck\", \"On Steam Machine\" or the name you choose), in the language chosen in Steamcord.",
+    rpc_show_device_desc: "Adds the device to the activity (\"On Steam Deck\", \"On SteamOS\" or the name you choose), in the language chosen in Steamcord.",
     rpc_device_label: "Device name",
     rpc_device_label_desc: "Only for this device: each device keeps its own.",
     rpc_device_auto: "Automatic",
@@ -523,7 +524,8 @@ const T: Record<Locale, Dict> = {
   },
   fr: {
     rpc_on_steam_deck: "Sur Steam Deck",
-    rpc_on_steam_machine: "Sur Steam Machine",
+    rpc_on_steamos: "Sur SteamOS",
+    rpc_on_ps5: "Sur PS5 avec SteamOS",
     stream_audio_mute: "Couper le son du stream",
     stream_audio_unmute: "Réactiver le son du stream",
 
@@ -959,7 +961,8 @@ const T: Record<Locale, Dict> = {
   },
   de: {
     rpc_on_steam_deck: "Auf dem Steam Deck",
-    rpc_on_steam_machine: "Auf der Steam Machine",
+    rpc_on_steamos: "Auf SteamOS",
+    rpc_on_ps5: "Auf PS5 mit SteamOS",
     stream_audio_mute: "Stream-Ton stummschalten",
     stream_audio_unmute: "Stream-Ton einschalten",
 
@@ -1397,7 +1400,8 @@ const T: Record<Locale, Dict> = {
   },
   es: {
     rpc_on_steam_deck: "En Steam Deck",
-    rpc_on_steam_machine: "En Steam Machine",
+    rpc_on_steamos: "En SteamOS",
+    rpc_on_ps5: "En PS5 con SteamOS",
     stream_audio_mute: "Silenciar audio del stream",
     stream_audio_unmute: "Activar audio del stream",
 
@@ -1835,7 +1839,8 @@ const T: Record<Locale, Dict> = {
   },
   it: {
     rpc_on_steam_deck: "Su Steam Deck",
-    rpc_on_steam_machine: "Su Steam Machine",
+    rpc_on_steamos: "Su SteamOS",
+    rpc_on_ps5: "Su PS5 con SteamOS",
     stream_audio_mute: "Disattiva audio del flusso",
     stream_audio_unmute: "Riattiva audio del flusso",
 
@@ -2273,7 +2278,8 @@ const T: Record<Locale, Dict> = {
   },
   pt: {
     rpc_on_steam_deck: "No Steam Deck",
-    rpc_on_steam_machine: "Na Steam Machine",
+    rpc_on_steamos: "No SteamOS",
+    rpc_on_ps5: "No PS5 com SteamOS",
     overlay_pos_custom: "Personalizada",
     overlay_offset_x: "Deslocamento horizontal",
     overlay_offset_y: "Deslocamento vertical",
@@ -2680,7 +2686,7 @@ const T: Record<Locale, Dict> = {
     rpc_show_status: "Mostrar o que estou fazendo no jogo",
     rpc_show_status_desc: "Mostra o status do próprio jogo no Steam (por exemplo \"Explorando o Japão\") abaixo do nome do jogo, no idioma escolhido no Steamcord.",
     rpc_show_device: "Mostrar em qual aparelho estou jogando",
-    rpc_show_device_desc: "Acrescenta o aparelho à atividade (\"No Steam Deck\", \"Na Steam Machine\" ou o nome que você escolher), no idioma escolhido no Steamcord.",
+    rpc_show_device_desc: "Acrescenta o aparelho à atividade (\"No Steam Deck\", \"No SteamOS\" ou o nome que você escolher), no idioma escolhido no Steamcord.",
     rpc_device_label: "Nome do aparelho",
     rpc_device_label_desc: "Vale só para este aparelho: cada um guarda o seu.",
     rpc_device_auto: "Automático",
@@ -2729,7 +2735,8 @@ const T: Record<Locale, Dict> = {
   },
   nl: {
     rpc_on_steam_deck: "Op Steam Deck",
-    rpc_on_steam_machine: "Op Steam Machine",
+    rpc_on_steamos: "Op SteamOS",
+    rpc_on_ps5: "Op PS5 met SteamOS",
     stream_audio_mute: "Streamgeluid dempen",
     stream_audio_unmute: "Streamgeluid inschakelen",
 
@@ -3167,7 +3174,8 @@ const T: Record<Locale, Dict> = {
   },
   pl: {
     rpc_on_steam_deck: "Na Steam Deck",
-    rpc_on_steam_machine: "Na Steam Machine",
+    rpc_on_steamos: "Na SteamOS",
+    rpc_on_ps5: "Na PS5 z SteamOS",
     stream_audio_mute: "Wycisz dźwięk transmisji",
     stream_audio_unmute: "Włącz dźwięk transmisji",
 
@@ -3605,7 +3613,8 @@ const T: Record<Locale, Dict> = {
   },
   ru: {
     rpc_on_steam_deck: "На Steam Deck",
-    rpc_on_steam_machine: "На Steam Machine",
+    rpc_on_steamos: "На SteamOS",
+    rpc_on_ps5: "На PS5 с SteamOS",
     stream_audio_mute: "Выключить звук трансляции",
     stream_audio_unmute: "Включить звук трансляции",
 

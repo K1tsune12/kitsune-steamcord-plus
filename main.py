@@ -2280,10 +2280,10 @@ class Plugin:
     @classmethod
     def _device_kind(cls):
         """What this device is, for the automatic device line: "steam_deck" on
-        Valve's handhelds (DMI), "pc" on Windows, "steam_machine" anywhere else
-        (a PS5 running Bazzite, a living room PC in Game Mode)."""
+        Valve's handhelds (DMI), "ps5" on a PlayStation 5 running Linux,
+        "pc" on Windows, "steamos" anywhere else (a living room PC in Game Mode)."""
         if cls._device_kind_cache is None:
-            kind = "pc" if host.WINDOWS else "steam_machine"
+            kind = "pc" if host.WINDOWS else "steamos"
             if not host.WINDOWS:
                 def dmi(name):
                     try:
@@ -2292,8 +2292,11 @@ class Plugin:
                     except OSError:
                         return ""
                 vendor = dmi("sys_vendor") or dmi("board_vendor")
-                if vendor.startswith("valve") and dmi("product_name") in ("jupiter", "galileo"):
+                product = dmi("product_name")
+                if vendor.startswith("valve") and product in ("jupiter", "galileo"):
                     kind = "steam_deck"
+                elif vendor.startswith("sony") and product == "playstation 5":
+                    kind = "ps5"
             cls._device_kind_cache = kind
         return cls._device_kind_cache
 
