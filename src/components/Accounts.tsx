@@ -5,15 +5,15 @@
 // plugin ne fait que lister (id, pseudo, avatar), demander la bascule, retirer
 // un compte et ouvrir la fenêtre native « Ajouter un compte », dont on recopie
 // le QR ici : Vesktop est caché en mode Jeu, sa fenêtre ne s'afficherait pas.
-import { ModalRoot, PanelSectionRow, showModal } from "@decky/ui";
+import { Focusable, ModalRoot, NavEntryPositionPreferences, showModal } from "@decky/ui";
 import { call } from "@decky/api";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { Notice, RowBtn, DANGER } from "./Styled";
+import { Note, Row as SR } from "./Kit";
 import { openCaptchaSolver } from "./CaptchaSolver";
 import { useSteamcordState } from "../hooks/useSteamcordState";
 
-const SR = PanelSectionRow || ((p: any) => <div>{p.children}</div>);
 const ModalRootAny = ModalRoot as any;
 
 type Account = { id: string; username: string; avatar: string | null; valid: boolean; current: boolean };
@@ -67,7 +67,7 @@ const AddAccountModal = ({ closeModal, onDone }: { closeModal?: () => void; onDo
           <Notice tone="error">{t("accounts_error")}</Notice>
         ) : qr ? (
           <>
-            <img src={qr} style={{ width: 200, height: 200, borderRadius: 8, background: "#fff", padding: 6 }} />
+            <img src={qr} alt={t("accounts_add_scan")} style={{ width: 200, height: 200, borderRadius: 8, background: "#fff", padding: 6 }} />
             <p style={{ fontSize: 13, opacity: 0.75, margin: "10px 0 0", lineHeight: 1.4 }}>{t("accounts_add_scan")}</p>
           </>
         ) : (
@@ -112,13 +112,13 @@ export const AccountsSection = () => {
 
   return (
     <>
-      <SR><div style={{ fontSize: 11, opacity: 0.65, lineHeight: 1.35 }}>{t("accounts_hint")}</div></SR>
+      <SR><Note>{t("accounts_hint")}</Note></SR>
       {error && <SR><Notice tone="error">{t("accounts_error")}</Notice></SR>}
       {(accounts || []).map((a) => (
         <SR key={a.id}>
           <div style={{ width: "100%" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32 }}>
-              <img src={avatarOf(a)} style={{ width: 28, height: 28, borderRadius: "50%", flexShrink: 0 }} />
+              <img alt="" src={avatarOf(a)} style={{ width: 28, height: 28, borderRadius: "50%", flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, fontWeight: 600 }}>
                 {a.username}
               </div>
@@ -129,20 +129,20 @@ export const AccountsSection = () => {
               confirm === a.id ? (
                 <div style={{ marginTop: 6 }}>
                   <div style={{ fontSize: 11, opacity: 0.75, marginBottom: 4, textAlign: "center" }}>{t("accounts_remove_confirm", { name: a.username })}</div>
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 8 }}>
                     <RowBtn flex color={DANGER} onClick={() => act(a.id, "remove_account")}>{t("logout_yes")}</RowBtn>
                     <RowBtn flex onClick={() => setConfirm(null)}>{t("logout_cancel")}</RowBtn>
-                  </div>
+                  </Focusable>
                 </div>
               ) : (
-                <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 8, marginTop: 6 }}>
                   {a.valid && (
                     <RowBtn flex disabled={!!busy} onClick={() => act(a.id, "switch_account")}>
                       {busy === a.id ? "…" : t("accounts_switch")}
                     </RowBtn>
                   )}
                   <RowBtn flex disabled={!!busy} color={DANGER} onClick={() => setConfirm(a.id)}>{t("accounts_remove")}</RowBtn>
-                </div>
+                </Focusable>
               )
             )}
           </div>

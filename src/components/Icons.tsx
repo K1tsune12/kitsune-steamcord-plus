@@ -3,14 +3,15 @@
 // tree-shaké au build) : 1em / currentColor → hérite taille et couleur du
 // texte voisin. Les TOASTS gardent leurs emojis (texte brut, pas de JSX).
 import {
-  BsArrowDownUp, BsArrowRepeat, BsBell, BsBoxArrowRight, BsCamera, BsCameraVideo,
-  BsChatDots, BsChatLeftText, BsChatSquareText, BsCheckCircle, BsChevronDown, BsChevronUp, BsCircle, BsCircleFill, BsController,
-  BsDisplay, BsExclamationTriangle, BsEye, BsEyeSlash, BsFilm, BsFolder2Open, BsGear,
+  BsArrowDownUp, BsArrowRepeat, BsBell, BsBoxArrowRight, BsCalendarEvent, BsCamera, BsCameraVideo,
+  BsChatDots, BsChatLeftText, BsChatSquareText, BsCheckCircle, BsChevronDown, BsChevronUp, BsClipboard2Pulse, BsController,
+  BsDisplay, BsEnvelope, BsExclamationTriangle, BsEye, BsEyeSlash, BsFilm, BsFolder2Open, BsGear,
   BsGithub, BsHeadphones, BsHouseDoor, BsInfoCircle, BsJoystick,
-  BsLayoutSidebarInsetReverse, BsLink45Deg, BsMic, BsMicMute, BsMicMuteFill, BsMoon, BsPaperclip,
-  BsPerson, BsPhone, BsSlashCircle, BsSoundwave, BsTelephone,
+  BsLayoutSidebarInsetReverse, BsLink45Deg, BsMic, BsMicMute, BsMicMuteFill, BsPaperclip,
+  BsPerson, BsPhone, BsPower, BsSendFill, BsSoundwave, BsTelephone,
   BsVolumeMuteFill, BsVolumeUp,
 } from "react-icons/bs";
+import { FaDiscord } from "react-icons/fa";
 import { useMemo } from "react";
 
 type IcProps = { size?: number | string; color?: string; style?: any };
@@ -74,6 +75,7 @@ export const IcFolder = mk(BsFolder2Open);
 export const IcThread = mk(BsChatLeftText);
 export const IcForum = mk(BsChatSquareText);
 export const IcChat = mk(BsChatDots);
+export const IcEnvelope = mk(BsEnvelope);
 export const IcUser = mk(BsPerson);
 export const IcHome = mk(BsHouseDoor);
 export const IcLogout = mk(BsBoxArrowRight);
@@ -84,21 +86,41 @@ export const IcGithub = mk(BsGithub);
 export const IcSoundboard = mk(BsSoundwave);
 export const IcChevronDown = mk(BsChevronDown);
 export const IcChevronUp = mk(BsChevronUp);
+export const IcSend = mk(BsSendFill);
+export const IcCalendar = mk(BsCalendarEvent);
+export const IcDiagnostics = mk(BsClipboard2Pulse);
+export const IcPower = mk(BsPower);
 export const IcEye = mk(BsEye);
 export const IcEyeSlash = mk(BsEyeSlash);
 export const IcReorder = mk(BsArrowDownUp);
 // Le panneau d'accès rapide vu depuis la vue agrandie (bouton de retour).
 export const IcPanel = mk(BsLayoutSidebarInsetReverse);
 
-// Statuts Discord : pastilles teintées façon Discord (rond plein / lune /
-// cercle barré / cercle creux) — la couleur porte le sens, pas l'emoji.
-const statusIcons: Record<string, any> = {
-  online: mk(BsCircleFill),
-  idle: mk(BsMoon),
-  dnd: mk(BsSlashCircle),
-  invisible: mk(BsCircle),
+// La vue agrandie : une fenêtre avec le logo Discord.
+export const DiscordWindowIcon = ({ size }: { size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="1.5" y="3" width="21" height="18" rx="2.5" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M1.5 7.5h21" stroke="currentColor" strokeWidth="1.6" />
+    <circle cx="4.3" cy="5.25" r="0.8" fill="currentColor" />
+    <circle cx="6.8" cy="5.25" r="0.8" fill="currentColor" />
+    <circle cx="9.3" cy="5.25" r="0.8" fill="currentColor" />
+    <FaDiscord x="6.5" y="8.8" size={11} />
+  </svg>
+);
+// Statuts à la manière de Discord (#146), redessinés ici : rond plein, croissant,
+// barre, anneau, triangle de lecture, téléphone. La FORME dit le statut, pas
+// seulement la couleur. Les creux sont de vrais trous (evenodd), sans masque ni id.
+const DISC = "M12 0a12 12 0 1 0 0 24a12 12 0 1 0 0-24z";
+const STATUS_PATHS: Record<string, string> = {
+  online: DISC,
+  idle: "M12.73.02A12 12 0 1 1 .02 12.73A9 9 0 0 0 12.73.02z",
+  dnd: DISC + "M6 9a3 3 0 0 0 0 6h12a3 3 0 0 0 0-6z",
+  invisible: DISC + "M12 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12z",
+  streaming: DISC + "M9 6.2v11.6L18.6 12z",
+  mobile: "M6.5 0h11A2.5 2.5 0 0 1 20 2.5v19a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 21.5v-19A2.5 2.5 0 0 1 6.5 0zM7 4v12.5h10V4zM12 18.6a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z",
 };
-export const IcStatus = ({ id, color, size, style }: IcProps & { id: string }) => {
-  const C = statusIcons[id] || statusIcons.online;
-  return <C color={color} size={size} style={style} />;
-};
+export const IcStatus = ({ id, color, size = "1em", style }: IcProps & { id: string }) => (
+  <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width={size} height={size} fill={color || "currentColor"} style={{ display: "inline-block", verticalAlign: "middle", overflow: "visible", ...style }}>
+    <path fillRule="evenodd" d={STATUS_PATHS[id] || STATUS_PATHS.invisible} />
+  </svg>
+);

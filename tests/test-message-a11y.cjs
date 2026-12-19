@@ -59,7 +59,7 @@ test('right goes to a message controls, up and down go message to message', () =
 test('DM controls carry the conversation name', () => {
   const pin = fs.readFileSync('src/components/DmPinButton.tsx', 'utf8');
   for (const k of ['a11y_dm_pin', 'a11y_dm_unpin', 'a11y_dm_up', 'a11y_dm_down']) assert.ok(pin.includes(`"${k}"`) || pin.includes(`'${k}'`), k);
-  const dm = fs.readFileSync('src/components/DMBrowser.tsx', 'utf8');
+  const dm = fs.readFileSync('src/components/DmRow.tsx', 'utf8');
   assert.match(dm, /t\("a11y_dm_join", \{ name: ch.name \}\) : t\("a11y_dm_call", \{ name: ch.name \}\)/);
 });
 
@@ -68,4 +68,14 @@ test('new labels exist in all nine languages', () => {
   for (const key of ['a11y_msg', 'a11y_msg_reply', 'a11y_msg_attach_one', 'a11y_msg_attach', 'a11y_reply_to',
     'a11y_react_to', 'a11y_dm_call', 'a11y_dm_join', 'a11y_dm_pin', 'a11y_dm_unpin', 'a11y_dm_up', 'a11y_dm_down'])
     assert.equal((i18n.match(new RegExp('    ' + key + ':', 'g')) || []).length, 9, key);
+});
+
+test('a message only continues the previous one for the same author, soon after, outside a reply', () => {
+  const at = (min, extra) => ({ author: 'Sam', author_id: '1', ts: new Date(Date.UTC(2026, 0, 1, 10, min)).toISOString(), ...extra });
+  assert.equal(chat.continuesPrevious(at(0), at(2)), true);
+  assert.equal(chat.continuesPrevious(undefined, at(2)), false);
+  assert.equal(chat.continuesPrevious(at(0), at(6)), false);
+  assert.equal(chat.continuesPrevious(at(0), at(2, { author_id: '2' })), false);
+  assert.equal(chat.continuesPrevious(at(0), at(2, { reply_to: { author: 'Alex', content: 'hi' } })), false);
+  assert.equal(chat.continuesPrevious(at(0), at(2, { ts: null })), false);
 });

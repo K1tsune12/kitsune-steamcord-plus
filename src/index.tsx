@@ -1,24 +1,18 @@
 import { startPovMenuVisibility, stopPovMenuVisibility } from "./povMenuVisibility";
-import { ConversationShortcutsLauncher } from "./components/ConversationShortcuts";
+import { openConversationShortcuts } from "./components/ConversationShortcuts";
 import { readUiPreference, sourceOrder, useUiPreference } from "./uiPreferences";
 import { readSteamPersona, getMainMenuWindow, resizeDiscordView, steamIntegrationStatus } from "./steamCompat";
 import { steamMenuStatus } from "./steamMenu";
 import { HostFeature, initHost, useHost, supports } from "./host";
-import {
+import { NavEntryPositionPreferences,
   definePlugin,
   PanelSection,
-  PanelSectionRow,
   staticClasses,
   Router,
   Navigation,
   sleep,
   Focusable,
   DialogButton,
-  Toggle,
-  ToggleField,
-  SliderField,
-  Dropdown,
-  TextField,
   SteamSpinner,
   showModal,
   useQuickAccessVisible,
@@ -26,9 +20,9 @@ import {
 import { Component, Suspense, useState, useEffect, useRef } from "react";
 import { FaDiscord } from "react-icons/fa";
 import {
-  IcBell, IcCameraVideo, IcCheckCircle, IcChat, IcController, IcFolder, IcGear, IcGithub,
-  IcHeadphones, IcHome, IcInfo, IcJoystick, IcLogout, IcMic, IcPhone,
-  IcRefresh, IcSmartphone, IcSpeaker, IcStatus, IcUser, IcWarn,
+  IcBell, IcCameraVideo, IcCheckCircle, IcChevronDown, IcChat, IcController, IcGear, IcGithub,
+  IcEnvelope, IcHeadphones, IcHome, IcInfo, IcJoystick, IcLogout, IcMic, IcPhone,
+  IcDiagnostics, IcEyeSlash, IcMonitor, IcPanel, IcRefresh, IcSmartphone, IcStatus, IcUser, IcWarn, DiscordWindowIcon,
 } from "./components/Icons";
 
 class ContentErrorBoundary extends Component<{ children: any }, { hasError: boolean; msg: string }> {
@@ -48,14 +42,11 @@ class ContentErrorBoundary extends Component<{ children: any }, { hasError: bool
 
 import { menuEntryEnabled, patchMenu, setMenuEntryEnabled } from "./patches/menuPatch";
 import { notify, disposeNotifications, installClickHook, uninstallClickHook, getNativeToasts, setNativeToasts, getStreamerMode, setStreamerMode, setLiveSource, StreamerMode, NotifSound, getNotifSound, setNotifSoundCache } from "./notify";
-import { ACCENT, DANGER, ONLINE, Notice, focusHalo, setVeilAlpha } from "./components/Styled";
+import { ACCENT, DANGER, MiniBtn, ONLINE, Notice, focusHalo, hexA, setVeilAlpha } from "./components/Styled";
 
-// Même contournement que dans VoiceChatViews : les types publiés par @decky/ui
-// pour SliderField ne décrivent pas `bottomSeparator`.
-const SliderFieldAny = SliderField as any;
-
+import { ActBtn, Dropdown, Fold, KitStyle, Labeled, Note, Panel, Row as SR, SliderField, TextField, Tile, ToggleField } from "./components/Kit";
 import { QamUiRoot, useQamUi } from "./qamUi";
-import { BackNavRoot, useBackHandler } from "./backNav";
+import { BackNavRoot } from "./backNav";
 import { startVideoVisibility, stopVideoVisibility } from "./videoVisibility";
 import { initVideoRelay } from "./videoRelay";
 import { initKeepAwake, releaseKeepAwake, setKeepAwakeEnabled, setKeepAwakeReason } from "./keepAwake";
@@ -91,8 +82,7 @@ import { GoLiveButton } from "./components/buttons/GoLiveButton";
 import { ScreenCameraButton } from "./components/buttons/ScreenCameraButton";
 import { isScreenCamOn, subscribeScreenCam } from "./screenCam";
 import { GameAudioShare } from "./components/buttons/GameAudioShare";
-import { ChannelBrowser } from "./components/ChannelBrowser";
-import { DMBrowser } from "./components/DMBrowser";
+import { WithStatus } from "./components/DmRow";
 import { ServerHub } from "./components/ServerHub";
 import { useOpenChat } from "./components/ExpandedNav";
 import { TextChat } from "./components/TextChat";
@@ -120,7 +110,6 @@ declare global {
 
 // Safe wrappers for @decky/ui components that may be undefined after a Steam update
 const SP = PanelSection || ((p: any) => <div>{p.children}</div>);
-const SR = PanelSectionRow || ((p: any) => <div>{p.children}</div>);
 
 const CaptchaBtn = DialogButton as any;
 
@@ -147,7 +136,7 @@ const NotLoggedIn = ({ qr_login, qr_scanned, captcha_needed }: { qr_login?: stri
           <p style={{ fontSize: 12, opacity: 0.8, margin: "4px 0 8px" }}>
             {t("qr_scan")}
           </p>
-          <img src={qr_login} style={{ width: 160, height: 160, borderRadius: 8, background: "#fff", padding: 4 }} />
+          <img src={qr_login} alt={t("qr_scan")} style={{ width: 160, height: 160, borderRadius: 8, background: "#fff", padding: 4 }} />
           <p style={{ fontSize: 11, opacity: 0.55, margin: "8px 0 0", lineHeight: 1.4 }}>
             {t("qr_explain")}
           </p>
@@ -185,19 +174,11 @@ const BtnTab = DialogButton as any;
 // illisible. On pilote nous-mêmes le fond actif/focus (bleu Discord + anneau).
 //
 // #43 (moi952) : « il m'a fallu du temps pour comprendre que vocal et textuel
-// étaient des onglets » — trois boutons alignés, dont un à peine plus bleu, ne
-// disent pas qu'ils sont exclusifs. On leur donne l'habillage d'onglets : coins
-// arrondis en haut seulement, actif SOULIGNÉ d'un trait d'accent qui rejoint la
-// règle sous la rangée (voir TabRow), inactifs éteints. Le soulignement est un
-// boxShadow interne, donc il faut le composer à la main avec le halo de focus
-// (focusHalo écrit boxShadow) au lieu de laisser le spread l'écraser.
-const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, label, children }: any) => {
+// étaient des onglets ». Barre segmentée, comme dans BoneCast : un fond sombre
+// commun, un seul segment plein. `stacked` = icône au-dessus (catégories).
+// `fit` : largeur selon le texte, quand les onglets ont des noms très inégaux.
+const TabBtn = ({ active, focused, onClick, onFocus, onBlur, stacked, fit, color = ACCENT, label, children }: any) => {
   const { px } = useQamUi();
-  const halo = focusHalo(ACCENT, focused);
-  const shadow = [
-    active ? `inset 0 -${px(3)}px 0 ${ACCENT}` : "",
-    focused ? `0 0 0 2px #fff, 0 0 8px 1px ${ACCENT}` : "",
-  ].filter(Boolean).join(", ") || "none";
   return (
   <BtnTab role="tab" aria-selected={!!active} aria-label={label} noFocusRing
     onClick={onClick}
@@ -206,17 +187,14 @@ const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, label, ch
     onGamepadFocus={onFocus}
     onGamepadBlur={onBlur}
     style={{
-      flex: "1 1 0", minWidth: 0, margin: 0, padding: `${px(8)}px 0`,
-      fontSize: fontSize ?? px(13), minHeight: px(40), boxSizing: "border-box",
-      overflow: "visible", lineHeight: 1.2,
-      borderRadius: `${px(6)}px ${px(6)}px 0 0`,
-      color: active || focused ? "#fff" : "rgba(255,255,255,0.62)",
-      background: focused
-        ? "rgba(88,101,242,0.85)"
-        : active ? "rgba(88,101,242,0.28)" : "rgba(255,255,255,0.04)",
-      fontWeight: active ? 700 : 400,
-      ...halo,
-      boxShadow: shadow,
+      flex: fit ? "1 1 auto" : "1 1 0", width: "auto", minWidth: 0, margin: 0, padding: `${px(stacked ? 6 : 8)}px ${px(2)}px`,
+      display: "flex", flexDirection: stacked ? "column" : "row", alignItems: "center", justifyContent: "center", gap: px(stacked ? 3 : 5),
+      fontSize: px(stacked ? 12 : 13), minHeight: px(stacked ? 46 : 36), boxSizing: "border-box",
+      overflow: "visible", lineHeight: 1.2, borderRadius: px(7), whiteSpace: "nowrap",
+      color: active || focused ? "#fff" : "rgba(255,255,255,0.7)",
+      background: active ? color : focused ? hexA(color, 0.45) : "transparent",
+      fontWeight: active ? 700 : 500,
+      ...focusHalo(color, focused, 1),
     }}
   >
     {children}
@@ -226,20 +204,17 @@ const TabBtn = ({ active, focused, onClick, onFocus, onBlur, fontSize, label, ch
 
 // Rangée d'onglets : Focusable flow-children="row" (la rangée est UN arrêt de
 // nav vertical, gauche/droite circule entre les onglets — un <div> flex de
-// boutons bruts ne navigue que dans un sens à la manette), plus la règle qui
-// ferme la barre et donne au soulignement de l'onglet actif quelque chose à
-// interrompre.
-const TabRow = ({ children }: any) => (
-  <Focusable role="tablist"
-    flow-children="row"
-    style={{
-      display: "flex", gap: 4, marginBottom: 6, width: "100%", boxSizing: "border-box",
-      borderBottom: "1px solid rgba(255,255,255,0.14)",
-    }}
-  >
-    {children}
-  </Focusable>
-);
+// boutons bruts ne navigue que dans un sens à la manette).
+const TabBar = ({ children }: any) => {
+  const { px } = useQamUi();
+  return <div style={{ display: "flex", flexDirection: "column", gap: px(3), padding: px(3), marginBottom: px(10), width: "100%",
+    boxSizing: "border-box", borderRadius: px(10), background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.09)" }}>{children}</div>;
+};
+const TabLine = ({ children }: any) => {
+  const { px } = useQamUi();
+  return <Focusable role="tablist" flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: px(3), width: "100%" }}>{children}</Focusable>;
+};
+const TabRow = ({ children }: any) => <TabBar><TabLine>{children}</TabLine></TabBar>;
 
 // Bouton pleine largeur (Parcourir Discord / Retour à l'appel).
 const WideBtn = ({ onClick, focused, onFocus, onBlur, children }: any) => {
@@ -252,10 +227,10 @@ const WideBtn = ({ onClick, focused, onFocus, onBlur, children }: any) => {
     onGamepadFocus={onFocus}
     onGamepadBlur={onBlur}
     style={{
-      width: "100%", margin: 0, padding: `${px(8)}px 0`, fontSize: px(13), minHeight: px(40),
-      boxSizing: "border-box", overflow: "visible", lineHeight: 1.2, color: "#fff",
-      background: focused ? "rgba(88,101,242,0.85)" : "rgba(255,255,255,0.06)",
-      ...focusHalo(ACCENT, focused),
+      width: "100%", margin: 0, padding: `${px(8)}px ${px(10)}px`, fontSize: px(13), fontWeight: 600, minHeight: px(38),
+      boxSizing: "border-box", overflow: "visible", lineHeight: 1.25, color: "#fff", borderRadius: px(8), whiteSpace: "normal",
+      background: focused ? "rgba(88,101,242,0.85)" : "rgba(255,255,255,0.08)",
+      ...focusHalo(ACCENT, focused, 1),
     }}
   >
     {children}
@@ -275,7 +250,8 @@ const steamToDiscord = (s: number): string =>
   ({ 1: "online", 2: "dnd", 3: "idle", 4: "idle", 7: "invisible", 0: "invisible" } as any)[s] || "online";
 
 // ── Vue d'ouverture du panneau ─────────────────────────────────────────────
-// Le panneau s'ouvrait toujours sur Vocal + Serveurs. Pour qui s'en sert
+// « top » : « voice » = montrer l'appel en cours d'abord, « text » = rester sur
+// les listes (#146, ancien choix Vocal / Textuel). Pour qui se sert du panneau
 // surtout pour lire ses MP écrits, c'était deux crans de manette à repasser à
 // chaque ouverture (#43). Le choix est purement local à la machine → un
 // localStorage suffit, pas de réglage backend.
@@ -479,31 +455,60 @@ const setAutoSync = (v: boolean) => {
 
 let currentDiscordStatus = "online";
 const statusListeners = new Set<(s: string) => void>();
-// Plus: the automatic Steam -> Discord sync waits for a logged-in Discord.
-// It used to fire while Discord was off or still loading, show the "status
-// update failed" toast and then never retry, leaving Discord on the old status.
-let _statusDiscordReady = false;
-let _statusRetryAt = 0;
-const applyDiscordStatus = async (id: string, automatic = false) => {
+// `quiet` : changement fait par la synchro automatique, pas par l'utilisateur.
+// Un échec y est réessayé plus tard au lieu d'afficher une erreur (#145).
+const applyDiscordStatus = async (id: string, quiet = false): Promise<boolean> => {
   try {
     const result = await call<[string], { status?: string }>("set_discord_status", id);
     if (result?.status !== id) throw new Error("Discord status update was not confirmed");
     currentDiscordStatus = result.status;
     statusListeners.forEach((fn) => { try { fn(result.status!); } catch { } });
+    return true;
   } catch (e) {
-    console.error("[Steamcord] set_discord_status", e);
-    if (automatic && String((e as any)?.message ?? e).includes("discord_reconnecting")) {
-      // Discord is restarting: retry the same Steam status in 30 s, quietly.
-      _statusLastSteam = null;
-      _statusRetryAt = Date.now() + 30000;
-      return;
+    if (quiet) {
+      console.warn("[Steamcord] auto status not applied, will retry", e);
+    } else {
+      console.error("[Steamcord] set_discord_status", e);
+      notify({ title: "Steamcord", body: t("status_update_failed") });
     }
-    notify({ title: "Steamcord", body: t("status_update_failed") });
+    return false;
   }
 };
 
 let _statusLastSteam: number | null = null;
+// Plus: the automatic sync also waits for a logged-in Discord (see
+// setStatusDiscordReady): before, it fired while Discord was off or loading.
+let _statusDiscordReady = false;
 let _statusTimer: any = null;
+let _statusBusy = false;
+let _statusFails = 0;
+let _statusRetryAt = 0;
+// Un état Steam n'est retenu comme traité qu'une fois confirmé par Discord :
+// avant, un échec (Discord en reconnexion) le marquait quand même, et Discord
+// gardait l'ancien statut jusqu'au changement Steam suivant (#145).
+// Réessais à 10 s, 20 s, 40 s… puis toutes les 5 min. `force` : réactivation du
+// réglage, on réapplique tout de suite même si le statut paraît déjà bon.
+const syncSteamStatus = async (force = false) => {
+  if (force) { _statusLastSteam = null; _statusFails = 0; _statusRetryAt = 0; }
+  if (_statusBusy || !getAutoSync() || !_statusDiscordReady) return; // manuel → le poll n'écrase rien
+  const s = readSteamPersona();
+  if (s === null || s === _statusLastSteam || Date.now() < _statusRetryAt) return;
+  const disc = steamToDiscord(s);
+  if (!force && disc === currentDiscordStatus) {
+    _statusLastSteam = s; _statusFails = 0;
+    return;
+  }
+  console.log("[Steamcord] auto: Steam persona " + s + " → Discord " + disc);
+  _statusBusy = true;
+  try {
+    if (await applyDiscordStatus(disc, true)) {
+      _statusLastSteam = s; _statusFails = 0; _statusRetryAt = 0;
+    } else {
+      _statusRetryAt = Date.now() + Math.min(300000, 10000 * 2 ** _statusFails);
+      _statusFails = Math.min(_statusFails + 1, 10);
+    }
+  } finally { _statusBusy = false; }
+};
 const seedDiscordStatus = () => {
   call<[], any>("get_discord_status")
     .then((r) => { if (r?.status) { currentDiscordStatus = r.status; statusListeners.forEach((fn) => fn(r.status)); } })
@@ -511,32 +516,19 @@ const seedDiscordStatus = () => {
 };
 const setStatusDiscordReady = (ready: boolean) => {
   if (ready && !_statusDiscordReady) {
-    // Discord just came up (boot, switched on, account change): read its
+    // Plus: Discord just came up (boot, switched on, account change): read its
     // status and compare the current Steam status again.
-    _statusLastSteam = null;
-    _statusRetryAt = 0;
+    _statusLastSteam = null; _statusFails = 0; _statusRetryAt = 0;
     seedDiscordStatus();
   }
   _statusDiscordReady = ready;
 };
-
 const startStatusSync = () => {
   if (_statusTimer) return;
-  const tick = () => {
-    if (!getAutoSync()) return; // manuel → le poll n'écrase rien
-    if (!_statusDiscordReady || Date.now() < _statusRetryAt) return;
-    const s = readSteamPersona();
-    if (s !== null && s !== _statusLastSteam) {
-      _statusLastSteam = s;
-      const disc = steamToDiscord(s);
-      if (disc !== currentDiscordStatus) {
-        console.log("[Steamcord] auto: Steam persona " + s + " → Discord " + disc);
-        applyDiscordStatus(disc, true);
-      }
-    }
-  };
-  tick();
-  _statusTimer = setInterval(tick, 5000);
+  // Seed le statut Discord courant pour l'UI + comparaison.
+  seedDiscordStatus();
+  syncSteamStatus();
+  _statusTimer = setInterval(() => { syncSteamStatus(); }, 5000);
 };
 const stopStatusSync = () => { if (_statusTimer) { clearInterval(_statusTimer); _statusTimer = null; } };
 
@@ -545,36 +537,27 @@ const stopStatusSync = () => { if (_statusTimer) { clearInterval(_statusTimer); 
 // #43 : icône de la vue agrandie — une fenêtre de navigateur contenant le logo
 // Discord, en SVG. Une icône seule plutôt qu'un bouton pleine largeur : le QAM
 // est déjà dense, l'accès à la vue ne doit pas coûter une ligne.
-const DiscordWindowIcon = ({ size }: { size: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <rect x="1.5" y="3" width="21" height="18" rx="2.5" stroke="currentColor" strokeWidth="1.6" />
-    <path d="M1.5 7.5h21" stroke="currentColor" strokeWidth="1.6" />
-    <circle cx="4.3" cy="5.25" r="0.8" fill="currentColor" />
-    <circle cx="6.8" cy="5.25" r="0.8" fill="currentColor" />
-    <circle cx="9.3" cy="5.25" r="0.8" fill="currentColor" />
-    <FaDiscord x="6.5" y="8.8" size={11} />
-  </svg>
-);
 
-const ExpandDiscordBtn = ({ onClick }: { onClick: () => void }) => {
+// Boutons carrés de l'en-tête : conversations (enveloppe) et vue agrandie.
+const HeaderIconBtn = ({ onClick, label, children }: { onClick: () => void; label: string; children: any }) => {
   const { px } = useQamUi();
   const [focused, setFocused] = useState(false);
-  const s = px(48);
+  const s = px(40);
   return (
     <BtnTab noFocusRing
       onClick={onClick}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      title={t("open_discord_full")} aria-label={t("open_discord_full")}
+      title={label} aria-label={label}
       style={{
-        width: s, minWidth: s, minHeight: s, padding: 0, margin: 0, flexShrink: 0,
+        width: s, minWidth: s, minHeight: px(48), padding: 0, margin: 0, flexShrink: 0, fontSize: px(17),
         display: "flex", alignItems: "center", justifyContent: "center",
-        boxSizing: "border-box", overflow: "visible", color: "#fff",
+        boxSizing: "border-box", overflow: "visible", color: "#fff", borderRadius: px(8),
         background: focused ? "rgba(88,101,242,0.6)" : "rgba(255,255,255,0.06)",
         ...focusHalo(ACCENT, focused),
       }}
     >
-      <DiscordWindowIcon size={px(26)} />
+      {children}
     </BtnTab>
   );
 };
@@ -604,22 +587,23 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
   return (
     <div>
       {/* Pseudo à gauche, icône de la vue agrandie tout à droite (D-pad →). */}
-      <Focusable flow-children="row" style={{ display: "flex", alignItems: "stretch", gap: px(6) }}>
+      <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", alignItems: "stretch", gap: px(6) }}>
       <BtnTab aria-expanded={open} aria-label={`${me?.global_name || me?.username || "Discord"} · ${t("a11y_status_" + cur.id)} · ${t("a11y_change_status")}`} noFocusRing
         onClick={() => setOpen((o) => !o)}
         onFocus={() => setFocused("name")}
         onBlur={() => setFocused((f) => (f === "name" ? null : f))}
         style={{
-          display: "flex", alignItems: "center", gap: px(8), flex: 1, minWidth: 0,
-          padding: `${px(6)}px ${px(8)}px`, margin: 0, minHeight: px(48),
+          display: "flex", alignItems: "center", gap: px(6), flex: 1, minWidth: 0,
+          padding: `${px(6)}px ${px(6)}px`, margin: 0, minHeight: px(48),
           boxSizing: "border-box", overflow: "visible", lineHeight: 1,
           // Blanc forcé : le focus natif du DialogButton passe le texte en
           // sombre alors qu'on garde un fond foncé → pseudo illisible.
-          color: "#fff",
+          color: "#fff", borderRadius: px(8),
           background: focused === "name" ? "rgba(88,101,242,0.6)" : "rgba(255,255,255,0.06)",
           ...focusHalo(ACCENT, focused === "name"),
         }}
       >
+        <WithStatus status={cur.id} size={av}>
         <div style={{
           width: av, height: av, borderRadius: "50%", overflow: "hidden",
           flexShrink: 0, background: "#5865f2",
@@ -632,17 +616,23 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
             style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block" }}
           />
         </div>
-        <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: px(14), fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{me?.global_name || me?.username}</span>
-        {/* Statut courant (icône) à droite du pseudo. */}
-        <span aria-hidden="true" style={{ fontSize: px(16) }}><IcStatus id={cur.id} color={cur.color} size={px(16)} /></span>
-        <span aria-hidden="true" style={{ opacity: 0.4, fontSize: px(12) }}>{open ? "▲" : "▼"}</span>
+        </WithStatus>
+        <span style={{ flex: 1, minWidth: 0, textAlign: "left", lineHeight: 1.3 }}>
+          <span style={{ display: "block", fontSize: px(14), fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{me?.global_name || me?.username}</span>
+          {/* Statut courant, en toutes lettres : l'icône seule ne se lisait pas. */}
+          <span aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: px(5), fontSize: px(11), opacity: 0.85 }}>
+            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t("a11y_status_" + cur.id)}</span>
+          </span>
+        </span>
+        <span aria-hidden="true" style={{ display: "flex", opacity: 0.6, transform: open ? "rotate(180deg)" : "none" }}><IcChevronDown size={px(12)} /></span>
       </BtnTab>
-      {onExpand && <ExpandDiscordBtn onClick={onExpand} />}
+      <HeaderIconBtn onClick={openConversationShortcuts} label={t("conversations_title")}><IcEnvelope /></HeaderIconBtn>
+      {onExpand && <HeaderIconBtn onClick={onExpand} label={t("open_discord_full")}><DiscordWindowIcon size={px(24)} /></HeaderIconBtn>}
       </Focusable>
       {open && (
         <Focusable
           style={{ display: "flex", gap: 6, justifyContent: "center", marginTop: 6 }}
-          flow-children="row"
+          flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X}
         >
           {STATUSES.map((s) => {
             const selected = current === s.id;
@@ -655,9 +645,9 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
                 onBlur={() => setFocused((f) => (f === s.id ? null : f))}
                 style={{
                   flex: "1 1 0", minWidth: 0, margin: 0, padding: `${px(8)}px 0`, fontSize: px(18), minHeight: px(40),
-                  boxSizing: "border-box", overflow: "visible",
+                  boxSizing: "border-box", overflow: "visible", borderRadius: px(8),
                   background: selected ? s.color : "rgba(255,255,255,0.06)",
-                  opacity: selected ? 1 : 0.5,
+                  opacity: selected ? 1 : 0.85,
                   border: selected ? "2px solid #fff" : "2px solid transparent",
                   boxShadow: isF ? "0 0 0 3px #fff, 0 0 10px 2px " + s.color : "none",
                   transform: isF ? "scale(1.12)" : "scale(1)",
@@ -752,9 +742,9 @@ const NowPlayingRow = () => {
   const art = gameArtUrl(game.appid);
   return (
     <SR>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px", marginTop: 4, opacity: 0.85 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 4px", opacity: 0.85 }}>
         {art ? (
-          <img src={art} height={18}
+          <img alt="" src={art} height={18}
             style={{ display: "block", borderRadius: 2, flexShrink: 0 }}
             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
         ) : (
@@ -776,9 +766,7 @@ const StatusAutoToggle = () => {
     setAutoState(v);
     if (v) {
       // Réactivation → resync immédiat sur l'état Steam courant.
-      _statusLastSteam = null;
-      const s = readSteamPersona();
-      if (s !== null) { _statusLastSteam = s; applyDiscordStatus(steamToDiscord(s)); }
+      syncSteamStatus(true);
     }
   };
   return (
@@ -932,21 +920,13 @@ const StreamerModeSetting = () => {
     { data: "off", label: t("streamer_off") },
   ];
   return (
-    <>
-      <SR>
-        <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>{t("streamer_mode")}</div>
-      </SR>
-      <SR>
-        <Dropdown
-          rgOptions={opts as any}
-          selectedOption={mode}
-          onChange={(o: any) => { const v = o.data as StreamerMode; setMode(v); setStreamerMode(v); }}
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>{t("streamer_desc")}</div>
-      </SR>
-    </>
+    <Labeled label={t("streamer_mode")} note={t("streamer_desc")}>
+      <Dropdown
+        rgOptions={opts as any}
+        selectedOption={mode}
+        onChange={(o: any) => { const v = o.data as StreamerMode; setMode(v); setStreamerMode(v); }}
+      />
+    </Labeled>
   );
 };
 
@@ -965,31 +945,19 @@ const NotifModeSetting = ({ ctx }: { ctx: NotifyCtx }) => {
     { data: "off", label: t("notif_ingame_off") },
   ];
   return (
-    <>
-      <SR>
-        <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>
-          {t(ctx === "in_game" ? "notif_ingame" : "notif_idle")}
-        </div>
-      </SR>
-      <SR>
-        <Dropdown
-          rgOptions={opts as any}
-          selectedOption={mode}
-          onChange={(o: any) => {
-            const v = o.data as NotifyInGame;
-            setNotifyModeCache(ctx, v);
-            // Un seul réglage part à la fois : le backend laisse l'autre intact.
-            const args = ctx === "in_game" ? [v, null] : [null, v];
-            call("set_notify_prefs", ...args).catch(() => {});
-          }}
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>
-          {t(ctx === "in_game" ? "notif_ingame_desc" : "notif_idle_desc")}
-        </div>
-      </SR>
-    </>
+    <Labeled label={t(ctx === "in_game" ? "notif_ingame" : "notif_idle")} note={t(ctx === "in_game" ? "notif_ingame_desc" : "notif_idle_desc")}>
+      <Dropdown
+        rgOptions={opts as any}
+        selectedOption={mode}
+        onChange={(o: any) => {
+          const v = o.data as NotifyInGame;
+          setNotifyModeCache(ctx, v);
+          // Un seul réglage part à la fois : le backend laisse l'autre intact.
+          const args = ctx === "in_game" ? [v, null] : [null, v];
+          call("set_notify_prefs", ...args).catch(() => {});
+        }}
+      />
+    </Labeled>
   );
 };
 
@@ -1009,27 +977,19 @@ const NotifSoundSetting = () => {
     { data: "none", label: t("notif_sound_none") },
   ];
   return (
-    <>
-      <SR>
-        <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>{t("notif_sound")}</div>
-      </SR>
-      <SR>
-        <Dropdown
-          rgOptions={opts as any}
-          selectedOption={mode}
-          onChange={(o: any) => {
-            const v = o.data as NotifSound;
-            setMode(v);
-            setNotifSoundCache(v);
-            // in_game et idle restent intacts : le backend ne pose que ce qu'on envoie.
-            call("set_notify_prefs", null, null, v).catch(() => {});
-          }}
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>{t("notif_sound_desc")}</div>
-      </SR>
-    </>
+    <Labeled label={t("notif_sound")} note={t("notif_sound_desc")}>
+      <Dropdown
+        rgOptions={opts as any}
+        selectedOption={mode}
+        onChange={(o: any) => {
+          const v = o.data as NotifSound;
+          setMode(v);
+          setNotifSoundCache(v);
+          // in_game et idle restent intacts : le backend ne pose que ce qu'on envoie.
+          call("set_notify_prefs", null, null, v).catch(() => {});
+        }}
+      />
+    </Labeled>
   );
 };
 
@@ -1064,36 +1024,26 @@ const StreamQualitySetting = () => {
     { data: "60", label: "60 FPS" },
   ];
   return (
-    <>
-      <SR>
-        <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>{t("stream_quality")}</div>
-      </SR>
-      <SR>
-        <Dropdown
-          rgOptions={resOpts as any}
-          selectedOption={res}
-          onChange={(o: any) => {
-            const v = o.data as string;
-            setRes(v);
-            call("set_stream_prefs", v, fps).catch(() => {});
-          }}
-        />
-      </SR>
-      <SR>
-        <Dropdown
-          rgOptions={fpsOpts as any}
-          selectedOption={fps}
-          onChange={(o: any) => {
-            const v = o.data as string;
-            setFps(v);
-            call("set_stream_prefs", res, v).catch(() => {});
-          }}
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>{t("stream_quality_desc")}</div>
-      </SR>
-    </>
+    <Labeled label={t("stream_quality")} note={t("stream_quality_desc")}>
+      <Dropdown
+        rgOptions={resOpts as any}
+        selectedOption={res}
+        onChange={(o: any) => {
+          const v = o.data as string;
+          setRes(v);
+          call("set_stream_prefs", v, fps).catch(() => {});
+        }}
+      />
+      <Dropdown
+        rgOptions={fpsOpts as any}
+        selectedOption={fps}
+        onChange={(o: any) => {
+          const v = o.data as string;
+          setFps(v);
+          call("set_stream_prefs", res, v).catch(() => {});
+        }}
+      />
+    </Labeled>
   );
 };
 
@@ -1101,7 +1051,7 @@ const DiagnosticsSetting = ({ action, label, description }: { action: string; la
   const [report, setReport] = useState("");
   const [busy, setBusy] = useState(false);
   return <>
-    <SR><DialogButton disabled={busy} onClick={async () => {
+    <SR><ActBtn disabled={busy} onClick={async () => {
       setBusy(true);
       try {
         const backend: any = await call(action);
@@ -1109,8 +1059,8 @@ const DiagnosticsSetting = ({ action, label, description }: { action: string; la
       }
       catch (e) { setReport(errText(e)); }
       finally { setBusy(false); }
-    }}>{label}</DialogButton></SR>
-    <SR><div style={{fontSize: 11, opacity: 0.65}}>{description}</div></SR>
+    }}>{label}</ActBtn></SR>
+    <Note>{description}</Note>
     {report && <SR><pre style={{fontSize: 11, whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text"}}>{report}</pre></SR>}
   </>;
 };
@@ -1212,7 +1162,7 @@ const UpdaterSection = () => {
         return;
       }
       if (info?.update_available) {
-        setLatest(info.latest);
+        setLatest(String(info.latest).replace(/^v/i, ""));
         setUrl(info.url);
         setStatus("available");
       } else {
@@ -1326,9 +1276,9 @@ const UpdaterSection = () => {
     status === "checking" ? t("update_checking")
     : status === "installing" ? t("update_installing")
     : status === "confirm" ? t("update_confirm_prompt")
-    : status === "available" ? t("update_install", { v: latest })
-    : status === "uptodate" ? t("update_up_to_date", { v: current })
-    : status === "updated" ? t("update_done", { v: current })
+    : status === "available" ? t("update_install", { v: "v" + latest })
+    : status === "uptodate" ? t("update_up_to_date", { v: "v" + current })
+    : status === "updated" ? t("update_done", { v: "v" + current })
     : status === "checkfailed" ? t("update_check_failed")
     : status === "failed" ? t("update_failed")
     : status === "needsrestart" ? t("update_needs_restart")
@@ -1357,7 +1307,7 @@ const UpdaterSection = () => {
       {status === "updated" ? (
         <SR>
           <div style={{ fontSize: "11px", color: ONLINE, padding: "2px 4px", lineHeight: 1.35 }}>
-            {t("update_done_note", { v: current })}
+            {t("update_done_note", { v: "v" + current })}
           </div>
         </SR>
       ) : null}
@@ -1458,7 +1408,8 @@ const ExpandedCallSlot = () => {
 
 // Opens the expanded view from anywhere (QAM panel, Steam main menu).
 // Not exported: the rollup entry (exports: "default") only allows the default export.
-const openExpandedView = () => {
+let expandedView: { Close: () => void } | null = null;
+const openExpandedView = (chat?: { channelId: string; name: string; isDm: boolean }, onClosed?: () => void) => {
   if (bigOpen) return;
   bigOpen = true;
   bigSuppress = false;
@@ -1468,14 +1419,16 @@ const openExpandedView = () => {
   const menuWin = getMainMenuWindow();
   const modal = showModal(
     <DiscordExpandedModal
+      chat={chat}
       serverContent={<ServerHub />}
       settingsContent={<ConfigPanel />}
       callContent={<ExpandedCallSlot />}
       // Closed (B, button, or Steam closing it): hand control back to the
       // panel and do not reopen it on our own.
-      onClosed={() => { unwatch(); bigOpen = false; bigSuppress = true; }}
+      onClosed={() => { unwatch(); expandedView = null; bigOpen = false; bigSuppress = true; onClosed?.(); }}
     />
   );
+  expandedView = modal;
   if (menuWin) {
     const onVisible = () => { if (!menuWin.document.hidden) modal.Close(); };
     menuWin.addEventListener("visibilitychange", onVisible);
@@ -1487,7 +1440,7 @@ const openExpandedView = () => {
 const DiscordRouteOpener = () => {
   useEffect(() => {
     try { Navigation.NavigateBack(); } catch {}
-    const id = setTimeout(openExpandedView, 100);
+    const id = setTimeout(() => openExpandedView(), 100);
     return () => clearTimeout(id);
   }, []);
   return null;
@@ -1503,15 +1456,20 @@ const ExpandedCallPanel = () => {
   const openChat = useOpenChat();
   const [chatFocus, setChatFocus] = useState(false);
   if (!state?.vc?.channel_id) {
-    return <div style={{ opacity: 0.62, lineHeight: 1.6 }}>
-      {t("xv_no_call")}<br />{t("xv_no_call_hint")}
-    </div>;
+    return <Panel title={t("xv_call")} icon={<IcPhone />}><Note>{t("xv_no_call")}<br />{t("xv_no_call_hint")}</Note></Panel>;
   }
   const vc = state.vc;
   return <>
-    {/* Le chat écrit du salon vocal (même id que le salon) ou du MP de l'appel,
-        ouvert dans le bloc de droite — L1/B ramène à l'appel (demande user 15/09). */}
-    <div style={{ marginBottom: 10 }}>
+    {/* La carte d'appel du menu rapide (#146), avec en plus le chat écrit du salon
+        vocal (même id que le salon) ou du MP : L1/B ramène à l'appel. */}
+    <Panel tint={ONLINE}>
+      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+        <Tile color={ONLINE}><IcPhone /></Tile>
+        <div style={{ flex: 1, minWidth: 0 }}><VoiceChatChannel /></div>
+      </div>
+      <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", justifyContent: "center", gap: 8 }}>
+        <MuteButton /><DeafenButton /><DisconnectButton /><PowerButton />
+      </Focusable>
       <WideBtn
         onClick={() => openChat(String(vc.channel_id), vc.channel_name || "Discord", !vc.guild_name)}
         focused={chatFocus}
@@ -1520,13 +1478,7 @@ const ExpandedCallPanel = () => {
       >
         <IcChat /> {t("xv_voice_chat")}{vc.channel_name ? ` · ${vc.channel_name}` : ""}
       </WideBtn>
-    </div>
-    {/* Vue agrandie : contrôles et nom du salon centrés (demande user 30/09),
-        comme dans le QAM. */}
-    <Focusable flow-children="row" style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: 12 }}>
-      <MuteButton /><DeafenButton /><DisconnectButton /><PowerButton />
-    </Focusable>
-    <div style={{ textAlign: "center" }}><VoiceChatChannel /></div>
+    </Panel>
     <SoundboardPanel />
     <ChatMixPanel />
     <VoiceChatMembers />
@@ -1539,26 +1491,23 @@ const ExpandedCallPanel = () => {
 const ContentBody = () => {
   const host = useHost();
   const state = useSteamcordState();
-  // Vue d'ouverture : réglable, « Vocal » + « Serveurs » par défaut (#43).
-  const [topTab, setTopTab] = useState<"voice" | "text" | "config">(getOpenTop);
+  // #146 (numeraltrace) : une seule rangée d'onglets. Serveurs et MP réunissent
+  // texte et vocal ; l'appel en cours a son onglet, le temps de l'appel.
+  type Tab = OpenSrc | "call" | "config";
+  const [tab, setTab] = useState<Tab>(getOpenSrc);
   const [serversFirst] = useUiPreference("servers_first");
-  const [srcTab, setSrcTab] = useState<"servers" | "dms">(getOpenSrc);
+  const [chatOpen, setChatOpen] = useState(false);
   // Copie backend : n'écrase la vue que si l'utilisateur n'a pas déjà changé
   // d'onglet entre le montage et la réponse.
-  const initialView = useRef({ top: topTab, src: srcTab });
+  const initialTab = useRef(tab);
   useEffect(() => {
     let alive = true;
-    syncOpenView((top, src) => {
-      if (!alive) return;
-      if (top) setTopTab((cur) => (cur === initialView.current.top ? top : cur));
-      if (src) setSrcTab((cur) => (cur === initialView.current.src ? src : cur));
+    syncOpenView((_top, src) => {
+      if (alive && src) setTab((cur) => (cur === initialTab.current ? src : cur));
     });
     return () => { alive = false; };
   }, []);
   const [tabFocus, setTabFocus] = useState<string | null>(null);
-  // En appel : la vue par défaut est l'appel en cours. « Parcourir Discord »
-  // bascule browsing=true pour révéler la navigation SANS quitter l'appel.
-  const [browsing, setBrowsing] = useState(false);
   const shareEnv = useShareEnv();
   const screenCam = useShowScreenCam();
   const gamescopeOnly = useVoiceGamescopeOnly();
@@ -1567,14 +1516,13 @@ const ContentBody = () => {
 
   const inCall = !!state?.vc?.channel_id;
   const voiceAvailable = !gamescopeOnly || shareEnv !== "desktop";
-  // Une préférence « Vocal » mémorisée depuis Gamescope ne doit pas laisser
-  // un écran vide en Bureau. On bascule vers le texte sans raccrocher Discord.
+  const callTab = voiceAvailable && inCall;
+  // L'onglet de l'appel s'ouvre avec l'appel (réglable) et se ferme avec lui. Une
+  // conversation ouverte reste affichée : on n'arrache pas le texte en cours.
   useEffect(() => {
-    if (!voiceAvailable && topTab === "voice") {
-      setTopTab("text");
-      setBrowsing(false);
-    }
-  }, [voiceAvailable, topTab]);
+    if (!callTab) setTab((cur) => (cur === "call" ? getOpenSrc() : cur));
+    else if (getOpenTop() === "voice" && !chatOpen) setTab("call");
+  }, [callTab]);
   // #43 : vue agrandie native Steam (jamais l'ancienne BrowserView pré-Vesktop).
   const openExpanded = openExpandedView;
   // Réglage « ouvrir sur » : la vue agrandie s'ouvre d'elle-même à l'ouverture
@@ -1597,15 +1545,11 @@ const ContentBody = () => {
   // Le panneau peut se démonter quand la vue s'ouvre par-dessus : ne remettre
   // le compteur à zéro que s'il s'en va SANS que ce soit à cause d'elle.
   useEffect(() => () => { if (!bigOpen) bigSuppress = false; }, []);
-  // Chaque début/fin d'appel ramène à la vue naturelle (appel si en appel).
-  useEffect(() => { setBrowsing(false); }, [inCall]);
-  useBackHandler(() => { setBrowsing(false); return true; }, !!(inCall && browsing && topTab === "voice"));
-
   if (state?.discord_enabled === false) {
-    return <SP><DiscordRuntimeControl /></SP>;
+    return <SP><KitStyle /><Panel><DiscordRuntimeControl /></Panel></SP>;
   }
   if (state?.waiting_game_mode) {
-    return <SP><WaitingGameMode /></SP>;
+    return <SP><KitStyle /><Panel><WaitingGameMode /></Panel></SP>;
   }
   if (!state?.loaded) {
     // stand-alone : sans flatpak NI vesktop natif (backend === null), le spinner
@@ -1640,74 +1584,61 @@ const ContentBody = () => {
   } else if (!state?.logged_in) {
     return <NotLoggedIn qr_login={state?.qr_login} qr_scanned={state?.qr_scanned} captcha_needed={state?.captcha_needed} />;
   } else {
+    // Focusable + flow-children="row" → D-pad gauche/droite circule entre les
+    // boutons (sinon nav unidirectionnelle).
+    const voiceControls = (
+      <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", justifyContent: "center", gap: 8 }}>
+        <MuteButton />
+        <DeafenButton />
+        {inCall && <DisconnectButton />}
+      </Focusable>
+    );
     return (
       <SP>
         <DeckyTitleAbove />
-        {/* Pseudo TOUJOURS en haut → changement de statut accessible en permanence. */}
-        <div style={{ marginBottom: "12px" }}>
-          <SR>
-            <UserStatusButton me={state?.me} onExpand={openExpanded} />
-          </SR>
-          <NowPlayingRow />
-        </div>
-        <hr></hr>
-        {/* Contrôles vocaux SOUS le pseudo : mute micro / casque / déconnexion.
-            Focusable + flow-children="row" → D-pad gauche/droite circule
-            entre les boutons (sinon nav unidirectionnelle). */}
-        {voiceAvailable && <div style={{ marginBottom: "12px" }}>
-          <SR>
-            <Focusable flow-children="row" style={{ display: "flex", justifyContent: "center", gap: 6 }}>
-              <MuteButton />
-              <DeafenButton />
-              <DisconnectButton />
+        <KitStyle />
+        {/* Conversation ouverte : l'en-tête et les onglets s'effacent pour laisser la
+            place aux messages (#146) ; B ou la flèche les ramènent. */}
+        {!chatOpen && (
+          // Pseudo en haut → changement de statut à portée. Micro et casque ne sont
+          // là qu'en appel, dans sa carte : ils prenaient la place des amis (#146).
+          <Panel gap={8}>
+            {/* Plus: the power button stays one press away, next to the status. */}
+            <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}><UserStatusButton me={state?.me} onExpand={() => openExpanded()} /></div>
               <PowerButton />
             </Focusable>
-          </SR>
-        </div>}
-        {/* Navigation Discord. Deux menus empilés, TOUJOURS visibles (même en
-            appel) :
-              1. Mode  : Vocal / Textuel  (en haut)
-              2. Source: Serveurs / MP    (partagé entre les deux modes)
-            Le contenu = mode × source. En appel actif, l'onglet Vocal affiche
-            d'abord l'appel en cours ; « Parcourir » révèle le menu Serveurs/MP
-            sans raccrocher. */}
+            <NowPlayingRow />
+          </Panel>
+        )}
+        {callTab && !chatOpen && (
+          <Panel tint={ONLINE}>
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <Tile color={ONLINE}><IcPhone /></Tile>
+              <div style={{ flex: 1, minWidth: 0 }}><VoiceChatChannel /></div>
+            </div>
+            {voiceControls}
+          </Panel>
+        )}
         <div style={{ marginBottom: "12px" }}>
           <SR>
-            {/* 1. Menu de haut niveau (persistant) : Vocal / Textuel / Config. */}
-            <TabRow>
-              {voiceAvailable && <TabBtn
-                active={topTab === "voice"} focused={tabFocus === "top-voice"}
-                onClick={() => setTopTab("voice")}
-                onFocus={() => setTabFocus("top-voice")}
-                onBlur={() => setTabFocus((f) => (f === "top-voice" ? null : f))}
-              >
-                {inCall ? <IcPhone /> : <IcHeadphones />} {t("tab_voice")}
-              </TabBtn>}
-              <TabBtn
-                active={topTab === "text"} focused={tabFocus === "top-text"}
-                onClick={() => setTopTab("text")}
-                onFocus={() => setTabFocus("top-text")}
-                onBlur={() => setTabFocus((f) => (f === "top-text" ? null : f))}
-              >
-                <IcChat /> {t("tab_text")}
-              </TabBtn>
-              <TabBtn label={t("xv_settings")}
-                active={topTab === "config"} focused={tabFocus === "top-config"}
-                onClick={() => setTopTab("config")}
-                onFocus={() => setTabFocus("top-config")}
-                onBlur={() => setTabFocus((f) => (f === "top-config" ? null : f))}
-              >
-                <IcGear />
-        </TabBtn>
-            </TabRow>
+            {!chatOpen && (
+              <TabRow>
+                {([...(callTab ? ["call"] : []), ...sourceOrder(serversFirst), "config"] as Tab[]).map((id) => (
+                  <TabBtn key={id} fit color={id === "call" ? ONLINE : undefined} label={id === "config" ? t("xv_settings") : undefined}
+                    active={tab === id} focused={tabFocus === id} onClick={() => setTab(id)}
+                    onFocus={() => setTabFocus(id)} onBlur={() => setTabFocus((f) => (f === id ? null : f))}>
+                    {id === "call" ? <IcPhone /> : id === "servers" ? <IcHome /> : id === "dms" ? <IcUser /> : <IcGear />}
+                    {id !== "config" && <span>{t("tab_" + id)}</span>}
+                  </TabBtn>
+                ))}
+              </TabRow>
+            )}
 
-            {topTab === "config" ? (
-              // ── Onglet Config : réglages regroupés (mises à jour, etc.) ──
+            {tab === "config" ? (
               <ConfigPanel />
-            ) : topTab === "voice" && inCall && !browsing ? (
-              // ── Onglet Vocal, en appel : vue de l'appel en cours ──
+            ) : tab === "call" ? (
               <>
-                <VoiceChatChannel />
                 <SoundboardPanel />
                 <ChatMixPanel />
                 <VoiceChatMembers />
@@ -1715,68 +1646,19 @@ const ContentBody = () => {
                     Bureau/Big Picture, portal_shim (node gamescope) en console
                     → toujours affiché. « Mode jeu » (v4l2) reste le fallback
                     console pour les OS où le shim échouerait. */}
-                <div style={{ marginTop: 8 }}>
+                <Panel gap={8}>
                   <GoLiveButton />
-                </div>
-                {shareEnv !== "desktop" && screenCam.visible && (
-                  <div style={{ marginTop: 8 }}>
-                    <ScreenCameraButton />
-                  </div>
-                )}
-                <div style={{ marginTop: 8 }}>
+                  {shareEnv !== "desktop" && screenCam.visible && <ScreenCameraButton />}
                   <GameAudioShare />
-                </div>
-                {/* Rejoindre un AUTRE vocal sans quitter l'appel courant. */}
-                <div style={{ marginTop: 8 }}>
-                  <WideBtn
-                    onClick={() => setBrowsing(true)}
-                    focused={tabFocus === "browse"}
-                    onFocus={() => setTabFocus("browse")}
-                    onBlur={() => setTabFocus((f) => (f === "browse" ? null : f))}
-                  >
-                    <IcFolder /> {t("browse_discord")}
-                  </WideBtn>
-                </div>
+                </Panel>
               </>
             ) : (
-              // ── Vue navigation (Vocal hors-appel/parcourir OU Textuel) ──
               <>
-                {/* En appel : revenir à la vue de l'appel sans raccrocher. */}
-                {topTab === "text" && <ConversationShortcutsLauncher />}
-                {topTab === "voice" && inCall && (
-                  <div style={{ marginBottom: 6 }}>
-                    <WideBtn
-                      onClick={() => setBrowsing(false)}
-                      focused={tabFocus === "back"}
-                      onFocus={() => setTabFocus("back")}
-                      onBlur={() => setTabFocus((f) => (f === "back" ? null : f))}
-                    >
-                      ← {t("back_to_call")}
-                    </WideBtn>
-                  </div>
-                )}
-                {/* Événements programmés : au-dessus de la source, parce que
-                    « ça commence maintenant » prime sur « où je discute ». Le
-                    panneau s'efface complètement s'il n'y a rien. */}
-                <EventsPanel />
-                {/* 2. Menu source (partagé) : Serveurs / MP */}
-                <TabRow>
-                  {sourceOrder(serversFirst).map(source => <TabBtn key={source}
-                    active={srcTab === source} focused={tabFocus === source}
-                    onClick={() => setSrcTab(source)} onFocus={() => setTabFocus(source)}
-                    onBlur={() => setTabFocus(f => f === source ? null : f)}>
-                    {source === "servers" ? <IcHome /> : <IcUser />} {t("tab_" + source)}
-                  </TabBtn>)}
-                </TabRow>
-                {/* Contenu = mode × source. La clé force un remontage propre au
-                    changement de source (réinitialise la conversation ouverte).
-                    Textuel n'affiche plus qu'un aperçu passif + un bouton pour
-                    ouvrir la vraie vue plein écran (nav historique + réponse +
-                    partage de capture, cf. ChatFullscreen.tsx) — retour user
-                    #20 : le panneau QAM est trop étroit pour ça. */}
-                {topTab === "voice"
-                  ? (srcTab === "servers" ? <ChannelBrowser /> : <DMBrowser />)
-                  : <TextChat key={srcTab} source={srcTab} />}
+                {/* Événements programmés : s'effacent complètement s'il n'y a rien. */}
+                {tab === "servers" && !chatOpen && <EventsPanel />}
+                {/* La clé remonte la vue au changement de source. Le QAM donne un
+                    fil et une réponse rapide ; tout le reste est en plein écran. */}
+                <TextChat key={tab} source={tab} voice={voiceAvailable} onChat={setChatOpen} onExpand={openExpandedView} />
               </>
             )}
           </SR>
@@ -1825,21 +1707,15 @@ const AudioDevicesConfig = () => {
 
   return (
     <>
-      <SR><div style={{ fontSize: 12, opacity: 0.85, margin: "2px 0" }}><IcSpeaker /> {t("audio_output")}</div></SR>
-      <SR>
+      <Labeled label={t("audio_output")}>
         <Dropdown rgOptions={opt(dev.outputs) as any} selectedOption={outSel}
           onChange={(e: any) => { setOutSel(e.data); call("set_audio_output", e.data).catch(() => {}); }} />
-      </SR>
-      <SR><div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}><IcMic /> {t("audio_input")}</div></SR>
-      <SR>
+      </Labeled>
+      <Labeled label={t("audio_input")}>
         <Dropdown rgOptions={opt(dev.inputs) as any} selectedOption={inSel}
           onChange={(e: any) => { setInSel(e.data); call("set_audio_input", e.data).catch(() => {}); }} />
-      </SR>
-      <SR>
-        <DialogButton onClick={reload} disabled={reloading} style={{ fontSize: 13, marginTop: 6 }}>
-          <IcRefresh /> {t("audio_reload")}
-        </DialogButton>
-      </SR>
+      </Labeled>
+      <ActBtn onClick={reload} disabled={reloading}><IcRefresh /> {t("audio_reload")}</ActBtn>
     </>
   );
 };
@@ -1864,9 +1740,7 @@ const MicProcessingConfig = () => {
 
   return (
     <>
-      <SR><div style={{ fontSize: 12, opacity: 0.85, margin: "2px 0" }}><IcMic /> {t("mic_noise_reduction")}</div></SR>
-      <SR><div style={{ fontSize: 11, opacity: 0.65, marginBottom: 6 }}>{t("mic_speaker_hint")}</div></SR>
-      <SR>
+      <Labeled label={t("mic_noise_reduction")} note={t("mic_speaker_hint")}>
         <Dropdown rgOptions={noiseOpts as any} selectedOption={cfg.noise}
           onChange={(e: any) => {
             setCfg({ ...cfg, noise: e.data });
@@ -1876,7 +1750,7 @@ const MicProcessingConfig = () => {
               .then((r) => { if (r && r.noise && r.noise !== e.data) setCfg((c: any) => ({ ...c, noise: r.noise })); })
               .catch(() => {});
           }} />
-      </SR>
+      </Labeled>
       <SR>
         <ToggleField
           label={t("mic_echo_cancellation")}
@@ -1917,9 +1791,6 @@ const AboutSection = () => {
   return (
     <>
       <SR>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}><IcInfo /> {t("about")}</div>
-      </SR>
-      <SR>
         <div style={{ fontSize: 11, color: "#aaa", lineHeight: 1.6 }}>
           <div><b style={{ color: "#fff" }}>{PLUGIN_NAME}</b>{version ? ` v${version}` : ""}</div>
           <div>Steamcord {t("about_by")} <span style={{ color: "#67a3ff" }}>Necrosiak</span></div>
@@ -1927,7 +1798,6 @@ const AboutSection = () => {
         </div>
       </SR>
       <SR>
-        <div style={{ height: 8 }} />
         <WideBtn focused={ghFocused} onFocus={() => setGhFocused(true)} onBlur={() => setGhFocused(false)} onClick={() => open("https://github.com/K1tsune12/kitsune-steamcord-plus")}><IcGithub /> GitHub</WideBtn>
       </SR>
     </>
@@ -1945,18 +1815,14 @@ const LogoutSection = () => {
     onFocus: () => setFocused(key),
     onBlur: () => setFocused((f: string | null) => (f === key ? null : f)),
     style: {
-      margin: 0, padding: "5px 0", minHeight: 0, fontSize: 11, fontWeight: 600,
-      borderRadius: 6, color: "#fff", background: bg,
-      ...focusHalo(DANGER, focused === key),
+      margin: 0, padding: "9px 10px", minHeight: 38, minWidth: 0, fontSize: 13, fontWeight: 600, lineHeight: 1.25, whiteSpace: "normal",
+      borderRadius: 8, color: "#fff", background: bg,
+      ...focusHalo(DANGER, focused === key, 1),
       ...extra,
     },
   });
   return (
     <>
-      <hr />
-      <SR>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}><IcLogout /> {t("config_account")}</div>
-      </SR>
       <SR>
         {!confirm ? (
           <Btn onClick={() => setConfirm(true)} {...btn("out", "rgba(237,66,69,0.6)", { width: "100%" })}>
@@ -1965,14 +1831,14 @@ const LogoutSection = () => {
         ) : (
           <div style={{ width: "100%" }}>
             <div style={{ fontSize: 11, opacity: 0.75, marginBottom: 6, textAlign: "center", color: "#fff" }}>{t("logout_confirm")}</div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 8 }}>
               <Btn onClick={() => { call("logout_discord").catch(() => {}); setConfirm(false); }} {...btn("yes", "#ed4245", { flex: 1 })}>
                 {t("logout_yes")}
               </Btn>
               <Btn onClick={() => setConfirm(false)} {...btn("cancel", "rgba(255,255,255,0.18)", { flex: 1 })}>
                 {t("logout_cancel")}
               </Btn>
-            </div>
+            </Focusable>
           </div>
         )}
       </SR>
@@ -2070,7 +1936,7 @@ const VoiceShortcutConfig = () => {
       {cfg.enabled && (
         <>
           <SR>
-            <Dropdown rgOptions={modeOpts as any} selectedOption={cfg.mode}
+            <Dropdown aria-label={t("shortcut_enable")} rgOptions={modeOpts as any} selectedOption={cfg.mode}
               onChange={(e: any) => save({ ...cfg, mode: e.data })} />
           </SR>
 
@@ -2084,7 +1950,7 @@ const VoiceShortcutConfig = () => {
             return (
               <SR key={kind}>
                 <div style={{
-                  display: "grid", gridTemplateColumns: "68px 1fr 66px",
+                  display: "grid", gridTemplateColumns: "68px minmax(0, 1fr) 74px",
                   alignItems: "center", columnGap: 8, fontSize: 12, margin: "4px 0",
                 }}>
                   <span style={{ opacity: 0.7 }}>{label}</span>
@@ -2096,10 +1962,7 @@ const VoiceShortcutConfig = () => {
                   </b>
                   <span style={{ justifySelf: "end" }}>
                     {b && (
-                      <DialogButton onClick={() => clearBinding(kind)}
-                        style={{ fontSize: 11, minWidth: 0, padding: "2px 8px" }}>
-                        {t("shortcut_clear")}
-                      </DialogButton>
+                      <MiniBtn onClick={() => clearBinding(kind)}>{t("shortcut_clear")}</MiniBtn>
                     )}
                   </span>
                 </div>
@@ -2117,16 +1980,12 @@ const VoiceShortcutConfig = () => {
               <SR>
                 {/* Annuler doit rester atteignable À LA MANETTE : l'utilisateur
                     regarde l'écran du Deck, le clavier peut être hors de portée. */}
-                <DialogButton onClick={() => capRef.current?.cancel()} style={{ fontSize: 13 }}>
-                  {t("shortcut_cancel")}
-                </DialogButton>
+                <ActBtn onClick={() => capRef.current?.cancel()}>{t("shortcut_cancel")}</ActBtn>
               </SR>
             </>
           ) : (
             <SR>
-              <DialogButton onClick={onCapture} style={{ fontSize: 13 }}>
-                {t("shortcut_capture")}
-              </DialogButton>
+              <ActBtn onClick={onCapture}>{t("shortcut_capture")}</ActBtn>
             </SR>
           )}
 
@@ -2169,64 +2028,26 @@ const OpenViewConfig = () => {
     { data: "qam" as OpenBig, label: t("config_open_qam") },
     { data: "big" as OpenBig, label: t("config_open_xv") },
   ];
-  const topOpts = [
-    { data: "voice" as OpenTop, label: t("tab_voice") },
-    { data: "text" as OpenTop, label: t("tab_text") },
-  ];
   const srcOpts = [
     { data: "servers" as OpenSrc, label: t("tab_servers") },
     { data: "dms" as OpenSrc, label: t("tab_dms") },
   ];
   return (
     <>
-      <SR><div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>{t("open_lbl_tab")}</div></SR>
-      <SR>
-        <Dropdown
-          rgOptions={topOpts as any}
-          selectedOption={top}
-          onChange={(o: any) => { setOpenTop(o.data); setTop(o.data); }}
-        />
-      </SR>
-      <SR><div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>{t("open_lbl_list")}</div></SR>
-      <SR>
-        <Dropdown
-          rgOptions={srcOpts as any}
-          selectedOption={src}
-          onChange={(o: any) => { setOpenSrc(o.data); setSrc(o.data); }}
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>
-          {t("config_open_on_desc")}
-        </div>
-      </SR>
-      <SR><div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0 2px" }}>{t("open_lbl_icon")}</div></SR>
-      <SR>
-        <Dropdown
-          rgOptions={bigOpts as any}
-          selectedOption={big}
-          onChange={(o: any) => { setOpenBig(o.data); setBig(o.data); }}
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>
-          {t("config_open_xv_desc")}
-        </div>
-      </SR>
-      <SR>
-        <SliderFieldAny
-          label={t("config_veil", { v: veil })}
-          value={veil}
-          min={60} max={100} step={2}
-          onChange={(v: number) => { setVeil(v); setVeilState(clampVeil(v)); }}
-          bottomSeparator="none"
-        />
-      </SR>
-      <SR>
-        <div style={{ fontSize: 11, opacity: 0.6, margin: "2px 0 4px" }}>
-          {t("config_veil_desc")}
-        </div>
-      </SR>
+      <SR><ToggleField label={t("open_call_first")} checked={top === "voice"} bottomSeparator="none"
+        onChange={(on: boolean) => { const v = on ? "voice" : "text"; setOpenTop(v); setTop(v); }} /></SR>
+      <Labeled label={t("open_lbl_list")} note={t("config_open_on_desc")}>
+        <Dropdown rgOptions={srcOpts as any} selectedOption={src}
+          onChange={(o: any) => { setOpenSrc(o.data); setSrc(o.data); }} />
+      </Labeled>
+      <Labeled label={t("open_lbl_icon")} note={t("config_open_xv_desc")}>
+        <Dropdown rgOptions={bigOpts as any} selectedOption={big}
+          onChange={(o: any) => { setOpenBig(o.data); setBig(o.data); }} />
+      </Labeled>
+      <Labeled note={t("config_veil_desc")}>
+        <SliderField label={t("config_veil", { v: veil })} value={veil} min={60} max={100} step={2}
+          onChange={(v: number) => { setVeil(v); setVeilState(clampVeil(v)); }} />
+      </Labeled>
     </>
   );
 };
@@ -2275,8 +2096,7 @@ const DisplayNameConfig = () => {
   return (
     <>
       <SR>
-        <TextField
-          label={t("config_display_name")}
+        <TextField aria-label={t("display_name_save")}
           description={t("display_name_desc", { login: state?.me?.username || "" })}
           value={draft}
           onChange={(e: any) => setDraft(String(e?.target?.value ?? "").slice(0, 32))}
@@ -2393,24 +2213,25 @@ const VoiceDesktopModeSetting = () => {
   );
 };
 
-// #43 (moi952) : les rangées de réglages n'ont aucune marge propre — deux
-// contrôles se touchaient (menus déroulants à 1 px, interrupteurs collés au
-// champ de texte). On espace deux rangées interactives qui se suivent ; une note
-// sous son contrôle reste collée. Même écart après la note d'un contrôle
-// (contrôle, note en 11 px, contrôle suivant) ; un libellé posé au-dessus de son
-// menu (12 px) ne bouge pas. Posé ici et plus dans la vue agrandie seule : le
-// QAM montre les mêmes réglages et avait le même défaut (retour moi952 24/09).
-const CTL = ":has(button, input, .Focusable)";
-const NOTE = `:not(${CTL}):has(> div[style*="font-size: 11px"])`;
-const SETTINGS_GAPS = `.sc-settings > *${CTL} + *${CTL},
-.sc-settings > *${CTL} + *${NOTE} + *${CTL} { margin-top: 8px; }`;
-
 // #86 : l'entrée « Steamcord » du menu principal Steam est facultative ;
 // le panneau d'accès rapide reste disponible quand elle est retirée.
 const LinkAndTabSettings = () => {
   const [external, setExternal] = useUiPreference("external_links");
   const [serversFirst, setServersFirst] = useUiPreference("servers_first");
+  // #148 : choix gardé par le backend, qui nomme les gens dans les MP et les appels.
+  const [accountNames, setAccountNames] = useState(false);
+  useEffect(() => {
+    call<[], { names?: string | null }>("get_open_view")
+      .then((v) => setAccountNames(v?.names === "account")).catch(() => {});
+  }, []);
+  const pushAccountNames = (on: boolean) => {
+    setAccountNames(on);
+    call<any[], { ok?: boolean }>("set_open_view", null, null, null, null, null, on ? "account" : "display")
+      .then((r) => { if (!r?.ok) setAccountNames(!on); }).catch(() => setAccountNames(!on));
+  };
   return <>
+    <SR><ToggleField label={t("account_names")} description={t("account_names_desc")}
+      checked={accountNames} onChange={pushAccountNames} bottomSeparator="none" /></SR>
     <SR><ToggleField label={t("external_links")} description={t("external_links_desc")}
       checked={external} onChange={setExternal} bottomSeparator="none" /></SR>
     <SR><ToggleField label={t("servers_first")} description={t("servers_first_desc")}
@@ -2444,83 +2265,69 @@ const MenuEntryToggle = () => {
 // vue agrandie ; la dernière catégorie ouverte est retenue.
 type CfgCat = "account" | "status" | "sound" | "notifs" | "video" | "general";
 const CFG_CAT_KEY = "steamcord_cfg_cat";
-const CFG_CATS: CfgCat[] = ["account", "status", "sound", "notifs", "video", "general"];
+const CFG_CATS: CfgCat[] = ["account", "status", "notifs", "sound", "video", "general"];   // son et vidéo côte à côte (#146)
 const readCfgCat = (): CfgCat => {
   try { const v = localStorage.getItem(CFG_CAT_KEY) as CfgCat; if (CFG_CATS.includes(v)) return v; } catch {}
   return "account";
 };
-const CfgHead = ({ icon, children }: any) => (
-  <SR><div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{icon} {children}</div></SR>
-);
+// Une carte par sujet (Kit.tsx) : plus de titres nus ni de traits de séparation.
 const CfgCatContent = ({ cat }: { cat: CfgCat }) => {
   switch (cat) {
     case "account": return <>
-      <SR><DiscordRuntimeControl /></SR>
-      <hr />
-      <CfgHead icon={<IcUser />}>{t("config_display_name")}</CfgHead>
-      <DisplayNameConfig />
-      <hr />
-      <CfgHead icon={<IcUser />}>{t("accounts_title")}</CfgHead>
-      <AccountsSection />
-      <LogoutSection />
+      <Panel title={t("accounts_title")} icon={<IcUser />}><AccountsSection /></Panel>
+      <Panel title={t("config_display_name")} icon={<IcChat />}><DisplayNameConfig /></Panel>
+      <Panel><DiscordRuntimeControl /></Panel>
+      <Panel title={t("config_account")} icon={<IcLogout />}><LogoutSection /></Panel>
     </>;
     case "status": return <>
-      <CfgHead icon={<IcController />}>{t("config_status")}</CfgHead>
-      <StatusAutoToggle />
-      <RpcToggle />
-      <RpcStatusToggle />
-      <RpcDeviceToggle />
-      <RpcDetectToggle />
-      <RpcOverrideField />
-      <SR><div style={{fontSize: 11, opacity: 0.65}}>{t("rpc_gfn_native_desc")}</div></SR>
-      <DiagnosticsSetting action="get_game_diagnostics" label={t("game_diagnostics")} description={t("game_diagnostics_desc")} />
+      <Panel title={t("config_status")} icon={<IcController />}>
+        <StatusAutoToggle />
+        <RpcToggle />
+        <RpcStatusToggle />
+        <RpcDeviceToggle />
+        <RpcDetectToggle />
+        <RpcOverrideField />
+        <Note>{t("rpc_gfn_native_desc")}</Note>
+      </Panel>
+      <Panel title={t("cfg_diagnostics")} icon={<IcDiagnostics />}>
+        <DiagnosticsSetting action="get_game_diagnostics" label={t("game_diagnostics")} description={t("game_diagnostics_desc")} />
+      </Panel>
     </>;
     case "sound": return <>
       <HostFeature name="audio_routing">
-        <CfgHead icon={<IcHeadphones />}>{t("config_audio")}</CfgHead>
-        <VoiceDesktopModeSetting />
-        <AudioDevicesConfig />
-        <hr />
+        <Panel title={t("config_audio")} icon={<IcHeadphones />}><AudioDevicesConfig /></Panel>
       </HostFeature>
-      <CfgHead icon={<IcMic />}>{t("config_mic")}</CfgHead>
-      <MicProcessingConfig />
+      <Panel title={t("config_mic")} icon={<IcMic />}><MicProcessingConfig /></Panel>
       <HostFeature name="controller_shortcut">
-        <hr />
-        <CfgHead icon={<IcJoystick />}>{t("config_shortcut")}</CfgHead>
-        <VoiceShortcutConfig />
+        <Fold title={t("config_shortcut")} icon={<IcJoystick />}><VoiceShortcutConfig /></Fold>
       </HostFeature>
+      <HostFeature name="audio_routing"><Panel title={t("cfg_desktop_mode")} icon={<IcMonitor />}><VoiceDesktopModeSetting /></Panel></HostFeature>
     </>;
     case "notifs": return <>
-      <CfgHead icon={<IcBell />}>{t("config_notifs")}</CfgHead>
-      <NotifStyleToggle />
-      <NotifModeSetting ctx="in_game" />
-      <NotifModeSetting ctx="idle" />
-      <NotifSoundSetting />
-      <StreamerModeSetting />
+      <Panel title={t("config_notifs")} icon={<IcBell />}>
+        <NotifModeSetting ctx="in_game" />
+        <NotifModeSetting ctx="idle" />
+        <NotifSoundSetting />
+      </Panel>
+      <Panel title={t("cfg_display_privacy")} icon={<IcEyeSlash />}><NotifStyleToggle /><StreamerModeSetting /></Panel>
     </>;
     case "video": return <>
-      <CfgHead icon={<IcCameraVideo />}>{t("cfg_cat_video_title")}</CfgHead>
-      <StreamQualitySetting />
-      <HostFeature name="audio_routing"><ScreenCamSetting /></HostFeature>
-      <HostFeature name="keep_awake"><KeepAwakeSetting /></HostFeature>
-      <DiagnosticsSetting action="get_video_diagnostics" label={t("video_diagnostics")} description={t("video_diagnostics_desc")} />
+      <Panel title={t("cfg_cat_video_title")} icon={<IcCameraVideo />}>
+        <StreamQualitySetting />
+        <HostFeature name="audio_routing"><ScreenCamSetting /></HostFeature>
+        <HostFeature name="keep_awake"><KeepAwakeSetting /></HostFeature>
+      </Panel>
+      <Panel title={t("cfg_diagnostics")} icon={<IcDiagnostics />}>
+        <DiagnosticsSetting action="get_video_diagnostics" label={t("video_diagnostics")} description={t("video_diagnostics_desc")} />
+      </Panel>
     </>;
     default: return <>
-      <CfgHead icon={<IcChat />}>{t("config_language")}</CfgHead>
-      <LanguageConfig />
-      <hr />
-      <CfgHead icon={<IcChat />}>{t("config_open_on")}</CfgHead>
-      <OpenViewConfig />
-      <MenuEntryToggle />
-      <LinkAndTabSettings />
-      <hr />
-      <CfgHead icon={<IcGear />}>{t("proxy_section")}</CfgHead>
-      <ProxySection />
-      <hr />
-      <CfgHead icon={<IcRefresh />}>{t("config_updates")}</CfgHead>
-      <UpdaterSection />
-      <hr />
-      <AboutSection />
+      <Panel title={t("config_language")} icon={<IcChat />}><LanguageConfig /></Panel>
+      <Panel title={t("config_open_on")} icon={<IcChat />}><OpenViewConfig /></Panel>
+      <Panel title={t("cfg_interface")} icon={<IcPanel />}><MenuEntryToggle /><LinkAndTabSettings /></Panel>
+      <Fold title={t("proxy_section")} icon={<IcGear />}><ProxySection /></Fold>
+      <Panel title={t("config_updates")} icon={<IcRefresh />}><UpdaterSection /></Panel>
+      <Panel title={t("about")} icon={<IcInfo />}><AboutSection /></Panel>
     </>;
   }
 };
@@ -2530,21 +2337,24 @@ const ConfigPanel = () => {
   const [focus, setFocus] = useState<string | null>(null);
   const setCat = (c: CfgCat) => { setCatState(c); try { localStorage.setItem(CFG_CAT_KEY, c); } catch {} };
   const icons: Record<CfgCat, any> = {
-    account: <IcUser />, status: <IcController />, sound: <IcHeadphones />,
-    notifs: <IcBell />, video: <IcCameraVideo />, general: <IcGear />,
+    account: <IcUser size="1.35em" />, status: <IcController size="1.35em" />, sound: <IcHeadphones size="1.35em" />,
+    notifs: <IcBell size="1.35em" />, video: <IcCameraVideo size="1.35em" />, general: <IcGear size="1.35em" />,
   };
   const btn = (c: CfgCat) => (
-    <TabBtn key={c} active={cat === c} focused={focus === c} fontSize={12}
+    <TabBtn key={c} stacked active={cat === c} focused={focus === c}
       onClick={() => setCat(c)} onFocus={() => setFocus(c)}
       onBlur={() => setFocus((f) => (f === c ? null : f))}>
-      {icons[c]} {t("cfg_cat_" + c)}
+      {icons[c]}<span>{t("cfg_cat_" + c)}</span>
     </TabBtn>
   );
   return (
     <div className="sc-settings">
-      <style>{SETTINGS_GAPS}</style>
-      <TabRow>{CFG_CATS.slice(0, 3).map(btn)}</TabRow>
-      <TabRow>{CFG_CATS.slice(3).map(btn)}</TabRow>
+      {/* Aussi posé par le menu rapide : la vue agrandie vit dans une autre fenêtre. */}
+      <KitStyle />
+      <TabBar>
+        <TabLine>{CFG_CATS.slice(0, 3).map(btn)}</TabLine>
+        <TabLine>{CFG_CATS.slice(3).map(btn)}</TabLine>
+      </TabBar>
       <CfgCatContent key={cat} cat={cat} />
     </div>
   );
@@ -2555,9 +2365,7 @@ export default definePlugin(() => {
   // Do not unwrap its components or lock shared React/JSX factory properties.
 
   // Diagnostic: which @decky/ui components are defined after Steam update?
-  console.log('[Steamcord] PanelSection=' + !!PanelSection + ' PanelSectionRow=' + !!PanelSectionRow +
-    ' Focusable=' + !!Focusable + ' DialogButton=' + !!DialogButton +
-    ' Toggle=' + !!Toggle + ' SliderField=' + !!SliderField + ' Dropdown=' + !!Dropdown);
+  console.log('[Steamcord] PanelSection=' + !!PanelSection + ' Focusable=' + !!Focusable + ' DialogButton=' + !!DialogButton);
 
   // #25 — on charge le mode de notification en jeu AVANT que la première notif
   // puisse tomber. En cas d'échec on reste sur "all", c'est-à-dire le
@@ -2575,7 +2383,7 @@ export default definePlugin(() => {
     .catch(() => {});
 
   window.STEAMCORD = {
-    dispatchNotification: (payload: { title: string; body: string; kind?: string; user_id?: string; icon?: string; channel_id?: string; channel_name?: string; message_id?: string }) => {
+    dispatchNotification: (payload: { title: string; body: string; kind?: string; user_id?: string; icon?: string; channel_id?: string; channel_name?: string; message_id?: string; urgent?: boolean }) => {
       console.log("Dispatching Steamcord notification: ", payload);
       // #25 — filtrage des notifications pendant qu'un jeu tourne. Il se fait
       // ICI et pas dans le backend : seul le contexte Steam sait qu'un jeu est
@@ -2639,6 +2447,7 @@ export default definePlugin(() => {
           sender: payload.title,
           avatar: payload.icon,
           dm: true,
+          urgent: payload.urgent,
         });
       } else {
         // Message : title = pseudo de l'expéditeur (+ contexte « (#chan, Serveur) »
@@ -2842,6 +2651,8 @@ export default definePlugin(() => {
     content: <Suspense fallback={<div style={{ padding: 8 }}>{t("loading")}</div>}><ContentErrorBoundary><Content /></ContentErrorBoundary></Suspense>,
     icon: <FaDiscord />,
     onDismount() {
+      // Sans ça, une mise à jour laissait à l'écran une vue qui ne répond plus.
+      expandedView?.Close();
       disposeNotifications();
       hostActive = false;
       stopVideoVisibility();

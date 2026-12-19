@@ -11,7 +11,8 @@ import {
   IcCameraVideo, IcController, IcFilm, IcMic, IcMicMute, IcMicMuteFill,
   IcMonitor, IcSoundboard, IcSpeaker, IcSpeakerMuteFill,
 } from "./Icons";
-import { SliderField, DialogButton, Dropdown, Focusable, ModalRoot, showModal, ToggleField } from "@decky/ui";
+import { NavEntryPositionPreferences, SliderField, DialogButton, Focusable, ModalRoot, showModal } from "@decky/ui";
+import { Dropdown, Note, SliderField as KitSlider, ToggleField } from "./Kit";
 import { watchVideo, stopVideo, isWatching, getStream, getTrackKind, subscribe } from "../videoRelay";
 import { isScreenCamOn, subscribeScreenCam, startSelfPreview } from "../screenCam";
 import {
@@ -176,7 +177,7 @@ function SelfPreviewTile() {
   if (stream) return <VideoTile stream={stream} />;
   if (snap) {
     return (
-      <img
+      <img alt=""
         src={"data:image/jpeg;base64," + snap}
         style={{ width: "100%", borderRadius: 6, marginTop: 6, display: "block" }}
       />
@@ -283,7 +284,7 @@ function GoLivePreviewTile() {
   if (snap) {
     return (
       <div style={{ marginTop: 6 }}>
-        <img src={"data:image/jpeg;base64," + snap}
+        <img alt="" src={"data:image/jpeg;base64," + snap}
              style={{ width: "100%", borderRadius: 6, display: "block" }} />
         <div style={{ marginTop: 4 }}>
           <InlineBtn disabled={busy} onClick={refresh}>
@@ -327,7 +328,7 @@ export function VoiceChatChannel() {
   const inGuild = !!state.vc.guild_name;
   const others = (state.vc.users || [])
     .filter((u: any) => u && u.id !== state.me?.id)
-    .map((u: any) => u.display_name || u.username)
+    .map((u: any) => u.shown_name || u.username)
     .filter(Boolean);
   const subtitle = inGuild
     ? state.vc.guild_name
@@ -335,10 +336,10 @@ export function VoiceChatChannel() {
     : others.length > 1 ? others.slice(0, 3).join(", ") + (others.length > 3 ? "…" : "")
     : "";
   return (
-    <div style={{ marginBottom: 4 }}>
-      <span style={{ fontSize: 13, fontWeight: 600 }}>{state.vc.channel_name || t("private_message")}</span>
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: "1.05em", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{state.vc.channel_name || t("private_message")}</div>
       {subtitle && (
-        <span style={{ fontSize: 11, opacity: 0.5, marginLeft: 6 }}>{subtitle}</span>
+        <div style={{ fontSize: "0.85em", fontWeight: 400, opacity: 0.65, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{subtitle}</div>
       )}
     </div>
   );
@@ -461,7 +462,7 @@ export const SoundboardPanel = memo(function SoundboardPanel() {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {rows.map((row, i) => (
-          <Focusable key={i} flow-children="row" style={{ display: "flex", gap: 4 }}>
+          <Focusable key={i} flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 4 }}>
             {row.map((s) => (
               <SoundTile key={s.id} sound={s} playing={playingId === s.id} onClick={() => play(s.id, guildId)} />
             ))}
@@ -481,7 +482,7 @@ export const SoundboardPanel = memo(function SoundboardPanel() {
   return (
     // Même retrait que « Overlays en jeu » : sans lui, le halo de sélection
     // débordait de la colonne dans la vue agrandie (30/09).
-    <div style={{ padding: "0 4px 6px", boxSizing: "border-box", width: "100%" }}>
+    <div style={{ padding: "0 0 6px", boxSizing: "border-box", width: "100%" }}>
       <CollapseHeader open={open} icon={<IcSoundboard />} onClick={toggle}>
         {t("soundboard_title")}
       </CollapseHeader>
@@ -510,7 +511,6 @@ export const SoundboardPanel = memo(function SoundboardPanel() {
 });
 
 function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
-  const sliderFix = useSliderClipFix();
   const [volume, setVolume] = useState<number>(100);
   // Mute LOCAL : on ne l'entend plus, de NOTRE côté seulement (lui ne le sait pas).
   const [localMuted, setLocalMuted] = useState<boolean>(false);
@@ -611,7 +611,7 @@ function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
     <Card tint={ONLINE} active={!!speaking} style={{ padding: `${px(8)}px 0` }}>
       <div style={{ display: "flex", alignItems: "center", gap: px(8), padding: `0 ${px(8)}px` }}>
         <div style={{ position: "relative", flexShrink: 0, width: av, height: av }}>
-          <img
+          <img alt=""
             src={user?.avatar
               ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=64`
               : `https://cdn.discordapp.com/embed/avatars/0.png`}
@@ -639,8 +639,8 @@ function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
             </div>
           )}
         </div>
-        <span style={{ flex: 1, fontSize: px(13), opacity: muted ? 0.45 : 0.9, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {user?.display_name || user?.username}
+        <span style={{ flex: 1, fontSize: px(13), fontWeight: 600, color: "#fff", opacity: muted ? 0.6 : 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {user?.shown_name || user?.username}
         </span>
         {user?.is_live && <Pill color={DANGER}>LIVE</Pill>}
         {/* Toujours monté (jamais ajouté/retiré du DOM) : la pastille "en train
@@ -677,9 +677,9 @@ function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
       </HostFeature>
 
       {/* Volume VOIX (à quel point TU l'entends) — barre PLEINE LARGEUR. */}
-      <div ref={sliderFix} className="steamcord-slider" style={{ padding: "0 12px", boxSizing: "border-box", width: "100%", overflow: "visible" }}>
-        <SliderFieldAny
-          label={<><IcSpeaker /> {localMuted ? t("video_muted") : volume + "%"}</>}
+      <div style={{ padding: `${px(6)}px ${px(10)}px 0`, boxSizing: "border-box", width: "100%" }}>
+        <KitSlider icon={<IcSpeaker />}
+          label={localMuted ? t("video_muted") : `${t("game_audio_voice")} ${volume} %`}
           value={volume}
           min={0} max={200} step={5}
           onChange={onVolumeChange}
@@ -701,9 +701,9 @@ function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
           largeur (le son micro et le son du stream sont distincts). Jamais sur
           sa propre ligne : Discord ignore ce volume pour son propre id. */}
       {user?.is_live && !isSelf && (
-        <div ref={sliderFix} className="steamcord-slider" style={{ padding: "0 12px", boxSizing: "border-box", width: "100%", overflow: "visible" }}>
-          <SliderFieldAny
-            label={<><IcMonitor /> {t("video_stream")} {streamVol}%</>}
+        <div style={{ padding: `${px(6)}px ${px(10)}px 0`, boxSizing: "border-box", width: "100%" }}>
+          <KitSlider icon={<IcMonitor />}
+            label={`${t("video_stream")} ${streamVol} %`}
             value={streamVol}
             min={0} max={200} step={5}
             onChange={onStreamVolumeChange}
@@ -716,9 +716,9 @@ function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
       {/* MA ligne en live : volume BROADCAST (ce que les spectateurs entendent).
           Max 100 % : le signal venmic est déjà à pleine échelle, au-delà ça sature. */}
       {user?.is_live && isSelf && (
-        <div ref={sliderFix} className="steamcord-slider" style={{ padding: "0 12px", boxSizing: "border-box", width: "100%", overflow: "visible" }}>
-          <SliderFieldAny
-            label={<><IcMonitor /> {t("broadcast_volume")} {bcastVol}%</>}
+        <div style={{ padding: `${px(6)}px ${px(10)}px 0`, boxSizing: "border-box", width: "100%" }}>
+          <KitSlider icon={<IcMonitor />}
+            label={`${t("broadcast_volume")} ${bcastVol} %`}
             value={bcastVol}
             min={0} max={100} step={5}
             onChange={onBcastVolumeChange}
@@ -754,9 +754,6 @@ function UserRow({ user, isSelf }: { user: any; isSelf?: boolean }) {
     </li>
   );
 }
-
-const DropdownAny = Dropdown as any;
-const ToggleFieldAny = ToggleField as any;
 
 // Menu « Overlays en jeu » de la vue vocal (demande user) : active
 // indépendamment ① l'overlay VOCAL (roster type overlay Discord natif —
@@ -837,27 +834,27 @@ function OverlayMenuContent() {
   };
 
   return (
-    <div style={{ padding: "0 4px 6px", boxSizing: "border-box", width: "100%" }}>
+    <div style={{ padding: "0 0 6px", boxSizing: "border-box", width: "100%" }}>
       <CollapseHeader open={open} icon={<IcController />} onClick={() => setOpen((v) => !v)}>
         {t("overlay_menu")}
       </CollapseHeader>
       {open && (
         <CollapseBody>
           {/* ① Overlay vocal */}
-          <ToggleFieldAny
+          <ToggleField
             label={t("overlay_voice")}
             checked={voiceOn}
             onChange={(v: boolean) => toggleVoice(v)}
             bottomSeparator="none"
           />
-          <div style={{ fontSize: 11, opacity: 0.65, margin: "2px 0 6px" }}>{t("overlay_voice_remembered")}</div>
-          <ToggleFieldAny label={t("overlay_video_notifications")}
+          <Note>{t("overlay_voice_remembered")}</Note>
+          <ToggleField label={t("overlay_video_notifications")}
             checked={voice.video_notifications !== false}
             onChange={(value: boolean) => pushVoice({ video_notifications: value })}
             bottomSeparator="none" />
           {voiceOn && (
             <>
-              <DropdownAny
+              <Dropdown
                 strDefaultLabel={t("overlay_position")}
                 selectedOption={voice.pos}
                 rgOptions={[
@@ -875,21 +872,21 @@ function OverlayMenuContent() {
               />
               {voice.pos === "custom" && (
                 <>
-                  <SliderFieldAny
-                    label={<>{t("overlay_offset_x")} {voice.offset_x ?? 0}%</>}
+                  <KitSlider
+                    label={`${t("overlay_offset_x")} ${voice.offset_x ?? 0} %`}
                     value={voice.offset_x ?? 0} min={0} max={100} step={1}
                     onChange={(v: number) => pushVoiceOffset({ offset_x: v })}
                     bottomSeparator="none"
                   />
-                  <SliderFieldAny
-                    label={<>{t("overlay_offset_y")} {voice.offset_y ?? 50}%</>}
+                  <KitSlider
+                    label={`${t("overlay_offset_y")} ${voice.offset_y ?? 50} %`}
                     value={voice.offset_y ?? 50} min={0} max={100} step={1}
                     onChange={(v: number) => pushVoiceOffset({ offset_y: v })}
                     bottomSeparator="none"
                   />
                 </>
               )}
-              <DropdownAny
+              <Dropdown
                 strDefaultLabel={t("overlay_names")}
                 selectedOption={voice.names || "nick"}
                 rgOptions={[
@@ -899,14 +896,14 @@ function OverlayMenuContent() {
                 ]}
                 onChange={(e: any) => pushVoice({ names: e.data })}
               />
-              <SliderFieldAny
-                label={<>{t("overlay_opacity")} {voice.opacity}%</>}
+              <KitSlider
+                label={`${t("overlay_opacity")} ${voice.opacity} %`}
                 value={voice.opacity} min={20} max={100} step={5}
                 onChange={(v: number) => pushVoice({ opacity: v })}
                 bottomSeparator="none"
               />
-              <SliderFieldAny
-                label={<>{t("overlay_scale")} {voice.scale}%</>}
+              <KitSlider
+                label={`${t("overlay_scale")} ${voice.scale} %`}
                 value={voice.scale} min={60} max={400} step={10}
                 onChange={(v: number) => pushVoice({ scale: v })}
                 bottomSeparator="none"
@@ -918,7 +915,7 @@ function OverlayMenuContent() {
           {!povSupported ? (
             <Notice>{t("overlay_pov")} — {t("overlay_pov_unsupported")}</Notice>
           ) : (
-            <ToggleFieldAny
+            <ToggleField
               label={t("overlay_pov")}
               checked={povOn}
               onChange={(v: boolean) => togglePov(v)}
@@ -927,7 +924,7 @@ function OverlayMenuContent() {
           )}
           {povSupported && povOn && (
             <>
-              <DropdownAny
+              <Dropdown
                 strDefaultLabel={t("overlay_pov_source")}
                 selectedOption={pov.source || "auto"}
                 rgOptions={[
@@ -937,7 +934,7 @@ function OverlayMenuContent() {
                 ]}
                 onChange={(e: any) => pushPov({ source: e.data })}
               />
-              <DropdownAny
+              <Dropdown
                 strDefaultLabel={t("overlay_pov_layout")}
                 selectedOption={pov.layout}
                 rgOptions={[
@@ -953,19 +950,19 @@ function OverlayMenuContent() {
                 ]}
                 onChange={(e: any) => pushPov({ layout: e.data })}
               />
-              <SliderFieldAny
-                label={<>{t("overlay_opacity")} {pov.opacity}%</>}
+              <KitSlider
+                label={`${t("overlay_opacity")} ${pov.opacity} %`}
                 value={pov.opacity} min={20} max={100} step={5}
                 onChange={(v: number) => pushPov({ opacity: v })}
                 bottomSeparator="none"
               />
-              <SliderFieldAny
-                label={<>{t("overlay_scale")} {pov.scale}%</>}
+              <KitSlider
+                label={`${t("overlay_scale")} ${pov.scale} %`}
                 value={pov.scale} min={60} max={400} step={10}
                 onChange={(v: number) => pushPov({ scale: v })}
                 bottomSeparator="none"
               />
-              <ToggleFieldAny
+              <ToggleField
                 label={t("overlay_pov_names")}
                 checked={pov.show_names !== false}
                 onChange={(v: boolean) => pushPov({ show_names: v })}
@@ -1018,14 +1015,14 @@ function ChatMixPanelContent() {
     </span>
   );
   return (
-    <div style={{ padding: "0 4px 6px", boxSizing: "border-box", width: "100%" }}>
+    <div style={{ padding: "0 0 6px", boxSizing: "border-box", width: "100%" }}>
       <CollapseHeader open={open} icon={<IcSpeaker />} onClick={() => setOpen((v) => !v)}
         right={<span style={{ opacity: 0.7, fontSize: "0.9em" }}>{levels}</span>}>
         {t("chat_mix_title")}
       </CollapseHeader>
       {open && (
         <CollapseBody>
-          <ToggleFieldAny label={t("chat_mix_enabled")} checked={enabled}
+          <ToggleField label={t("chat_mix_enabled")} checked={enabled}
             onChange={async (value: boolean) => {
               try {
                 const r = await call<[boolean], any>("set_chat_mix_enabled", value);
@@ -1063,7 +1060,7 @@ export function VoiceChatMembers() {
       <VideoVisibility inFront users={[]} />
       <OverlayMenu />
       {anyVideo && (
-        <div style={{ padding: "0 4px 6px", boxSizing: "border-box", width: "100%" }}>
+        <div style={{ padding: "0 0 6px", boxSizing: "border-box", width: "100%" }}>
           <ActionCard onClick={() => showModal(<VideoGridModal />)} center>
             <IcFilm /> {t("video_grid_open")}
           </ActionCard>
@@ -1074,7 +1071,7 @@ export function VoiceChatMembers() {
           qui est aussi laid que la coupe d'avant : on garde donc le rognage
           ici, et c'est la marge intérieure des curseurs (20 px, ci-dessous)
           qui lui fait la place dont elle a besoin. */}
-      <ul style={{ margin: 0, padding: "0 4px", boxSizing: "border-box", width: "100%", listStyle: "none", overflow: "hidden" }}>
+      <ul style={{ margin: 0, padding: 0, boxSizing: "border-box", width: "100%", listStyle: "none", overflow: "hidden" }}>
         {state.vc.users.map((user: any) => (
           <UserRow key={user.id} user={user} isSelf={user.id === meId} />
         ))}

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.7.0 - 2026-12-19
+
+Brings in Steamcord 1.49.10 to 1.56.0, checked on the new Steam client (December 2026) with Decky 4.0.0.
+
+### New from Steamcord
+- New look for the Quick Access menu and the expanded view: cards, one row of tabs (Servers, DMs, settings) and a green Call tab while you are in a call. Microphone and headphones now live in the call card.
+- Send several photos or videos at once.
+- DMs and calls show display names, with a setting to show account names instead. Groups without a name show their members.
+- Discord-style status icons everywhere, including streaming and mobile.
+- Equibop is used when Vesktop is not installed.
+
+### Fixes from Steamcord
+- Faster recovery when Discord quits at startup or the network comes up late (no more long "Initializing").
+- Streams nobody watches are closed for real, so their sound stops.
+- The automatic Steam to Discord status sync retries quietly instead of showing "Discord did not confirm the status change".
+- The sound watcher no longer piles up background processes.
+- X and Y were swapped in controller shortcuts on Xbox-style controllers; 8BitDo back paddles work.
+- The D-pad and left stick move the captcha pointer.
+- The server member list works again after a Discord change, and the sliders use Steamcord's color again after a Steam change.
+
+### Plus
+- Everything Plus keeps working in the new layout: custom overlay position, server nicknames, language picker, pt-BR, the game status and device lines in the Discord activity.
+- The power button moved next to your status at the top of the Quick Access menu, so turning Discord off is still one press away. It is also in the call card of the expanded view.
+- The status sync still waits for a logged-in Discord before it sends anything.
+
 ## 1.6.0 - 2026-12-13
 
 Brings in Steamcord 1.49.6 to 1.49.9, plus new Plus features for the Discord activity. Replaces 1.5.0, released the same day.

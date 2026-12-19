@@ -2,13 +2,15 @@
 // texte et ses salons vocaux. Reprend TOUT ce que le QAM sait faire sur les
 // serveurs (événements, membres en vocal, masquer, réorganiser, actualiser),
 // en réutilisant ses composants plutôt qu'en les réécrivant.
-import { Focusable, showModal } from "@decky/ui";
+import { initial } from "./DmRow";
+import { NavEntryPositionPreferences, Focusable, showModal } from "@decky/ui";
 import { call } from "@decky/api";
 import { useEffect, useRef, useState } from "react";
 import { useOpenChat, useOpenMembers } from "./ExpandedNav";
 import { FaUsers } from "react-icons/fa";
 import { DANGER, ONLINE, listHalo } from "./Styled";
-import { IcChat, IcChevronDown, IcChevronUp, IcEye, IcEyeSlash, IcForum, IcRefresh, IcReorder, IcSpeaker, IcThread } from "./Icons";
+import { IcChat, IcChevronDown, IcChevronUp, IcEye, IcEyeSlash, IcForum, IcHome, IcRefresh, IcReorder, IcSpeaker, IcThread } from "./Icons";
+import { Panel } from "./Kit";
 import { GuildFolder, folderLabel, folderMarks, groupByFolder, folderColor, useOpenFolders } from "../guildFolders";
 import { ThreadInfo, isForumChannel } from "../threads";
 import { ThreadBrowser } from "./ThreadBrowser";
@@ -29,18 +31,18 @@ const MAX_RETRIES = 10;
 function ServerIcon({ guild, open }: { guild: Guild; open: boolean }) {
   // Carré arrondi au repos, cercle une fois ouvert : même repère que le QAM.
   const common = { width: 42, height: 42, borderRadius: open ? "50%" : 12, objectFit: "cover" as const, flexShrink: 0, transition: "border-radius .12s ease" };
-  return guild.icon ? <img src={`https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.webp?size=64`} width={42} height={42} style={common} /> : <div style={{ ...common, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, background: "linear-gradient(135deg,#5865f2,#8b5cf6)" }}>{guild.name[0]?.toUpperCase()}</div>;
+  return guild.icon ? <img alt="" src={`https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.webp?size=64`} width={42} height={42} style={common} /> : <div style={{ ...common, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, background: "linear-gradient(135deg,#5865f2,#8b5cf6)" }}>{initial(guild.name)}</div>;
 }
 
 function Row({ children, onClick, active, flex }: { children: any; onClick: () => void; active?: boolean; flex?: boolean }) {
   const [focused, setFocused] = useState(false);
-  return <Focusable role="button" noFocusRing onClick={onClick} onActivate={onClick} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onGamepadFocus={() => setFocused(true)} onGamepadBlur={() => setFocused(false)} style={{ ...(flex ? { flex: 1, minWidth: 0 } : {}), display: "flex", alignItems: "center", gap: 10, minHeight: 48, padding: "8px 11px", borderRadius: 9, marginBottom: 4, background: active ? "rgba(88,101,242,.45)" : focused ? "rgba(88,101,242,.24)" : "rgba(255,255,255,.045)", ...listHalo(focused) }}>{children}</Focusable>;
+  return <Focusable role="button" noFocusRing onClick={onClick} onActivate={onClick} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onGamepadFocus={() => setFocused(true)} onGamepadBlur={() => setFocused(false)} style={{ ...(flex ? { flex: 1, minWidth: 0 } : {}), display: "flex", alignItems: "center", gap: 10, minHeight: 44, boxSizing: "border-box", fontSize: 15, padding: "8px 11px", borderRadius: 9, marginBottom: 4, background: active ? "rgba(88,101,242,.45)" : focused ? "rgba(88,101,242,.24)" : "rgba(255,255,255,.045)", ...listHalo(focused) }}>{children}</Focusable>;
 }
 
 function ToolBtn({ onClick, disabled, on, title, children }: { onClick: () => void; disabled?: boolean; on?: boolean; title?: string; children: any }) {
   const [focused, setFocused] = useState(false);
   const act = () => { if (!disabled) onClick(); };
-  return <Focusable role="button" aria-label={title} aria-disabled={!!disabled} aria-pressed={on === undefined ? undefined : !!on} noFocusRing onClick={act} onActivate={act} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onGamepadFocus={() => setFocused(true)} onGamepadBlur={() => setFocused(false)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 44, height: 40, padding: "0 12px", marginBottom: 4, borderRadius: 9, fontSize: 13, fontWeight: 600, flexShrink: 0, opacity: disabled ? .3 : 1, color: on ? "#fff" : undefined, background: on ? "rgba(88,101,242,.75)" : focused ? "rgba(88,101,242,.35)" : "rgba(255,255,255,.06)", ...listHalo(focused) }}>{children}</Focusable>;
+  return <Focusable role="button" aria-label={title} aria-disabled={!!disabled} aria-pressed={on === undefined ? undefined : !!on} noFocusRing onClick={act} onActivate={act} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onGamepadFocus={() => setFocused(true)} onGamepadBlur={() => setFocused(false)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 44, minHeight: 40, alignSelf: "stretch", boxSizing: "border-box", padding: "0 12px", marginBottom: 4, borderRadius: 9, fontSize: 13, fontWeight: 600, flexShrink: 0, opacity: disabled ? .3 : 1, color: on ? "#fff" : undefined, background: on ? "rgba(88,101,242,.75)" : focused ? "rgba(88,101,242,.35)" : "rgba(255,255,255,.06)", ...listHalo(focused) }}>{children}</Focusable>;
 }
 
 const ellipsis = { flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } as const;
@@ -49,12 +51,12 @@ function ThreadRow({ thread, onOpen }: { thread: ThreadInfo; onOpen: (t: ThreadI
   return <div style={{ marginLeft: 22 }}><Row onClick={() => onOpen(thread)}>
     <span style={{ width: 22, display: "flex", justifyContent: "center", opacity: .6 }}><IcThread /></span>
     <span style={{ ...ellipsis, opacity: thread.archived ? .6 : 1 }}>{thread.name}</span>
-    {thread.archived ? <span style={{ opacity: .5, fontSize: 11 }}>{t("thread_archived")}</span>
-      : thread.count ? <span style={{ opacity: .5, fontSize: 12 }}>{thread.count}</span> : null}
+    {thread.archived ? <span style={{ opacity: 0.7, fontSize: 11 }}>{t("thread_archived")}</span>
+      : thread.count ? <span style={{ opacity: 0.7, fontSize: 12 }}>{thread.count}</span> : null}
   </Row></div>;
 }
 
-const sectionTitle = (label: string, first?: boolean) => <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: .7, opacity: .5, margin: `${first ? 4 : 12}px 0 7px` }}>{label}</div>;
+const sectionTitle = (label: string, first?: boolean) => <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: .7, opacity: 0.7, margin: `${first ? 4 : 12}px 0 7px` }}>{label}</div>;
 
 export function ServerHub() {
   const openChat = useOpenChat();
@@ -146,17 +148,18 @@ export function ServerHub() {
   const eventsOf = (id: string) => events.filter((ev) => ev.guild_id === id);
 
   return <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-    <Focusable flow-children="row" style={{ flexShrink: 0, display: "flex", gap: 6, marginBottom: 8 }}>
+    {error && <div style={{ flexShrink: 0, color: "#ff7474", marginBottom: 6 }}>{error}</div>}
+    {/* flex:1 + minHeight:0 : la liste est bornée à sa colonne et défile SEULE ;
+        sans borne elle grandissait et c'était la vue entière qui défilait. */}
+    <Focusable flow-children="column" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "3px 8px 3px 3px" }}>
+    <Panel title={t("tab_servers")} icon={<IcHome />} right={<Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ flexShrink: 0, display: "flex", gap: 6, marginBottom: -4 }}>
       {(showHidden || hiddenCount > 0) && <ToolBtn on={showHidden} onClick={() => setShowHidden((v) => !v)}>
         {showHidden ? <><IcEyeSlash /> {t("servers_show_visible")}</> : <><IcEye /> {t("servers_hidden_count", { count: hiddenCount })}</>}
       </ToolBtn>}
       <ToolBtn on={editMode} onClick={() => setEditMode((v) => !v)}><IcReorder /> {editMode ? t("servers_edit_done") : t("servers_edit_mode")}</ToolBtn>
       <ToolBtn title={t("a11y_refresh")} onClick={refresh}><IcRefresh /></ToolBtn>
-    </Focusable>
-    {error && <div style={{ flexShrink: 0, color: "#ff7474", marginBottom: 6 }}>{error}</div>}
-    {/* flex:1 + minHeight:0 : la liste est bornée à sa colonne et défile SEULE ;
-        sans borne elle grandissait et c'était la vue entière qui défilait. */}
-    <Focusable flow-children="column" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "3px 8px 3px 3px" }}>
+    </Focusable>}>
+      <div style={{ width: "100%", minWidth: 0 }}>
       {(editMode || showHidden ? shown.map((guild, index) => ({ kind: "guild" as const, guild, index })) : groupByFolder(shown)).map((entry) => {
         if (entry.kind === "guild") {
           // À plat, un serveur rangé dans un dossier reste décalé sous sa couleur (#101).
@@ -174,15 +177,17 @@ export function ServerHub() {
           <Row active={isOpen} onClick={() => toggleFolder(f.id)}>
             <FolderIcon folder={f} guilds={guildsIn} open={isOpen} size={42} />
             <span style={{ ...ellipsis, fontWeight: 750 }}>{folderLabel(f, guildsIn)}</span>
-            <span style={{ opacity: .55, fontSize: 12 }}>{t("folder_count", { count: guildsIn.length })}</span>
+            <span style={{ opacity: 0.7, fontSize: 12 }}>{t("folder_count", { count: guildsIn.length })}</span>
             {inVoice > 0 && <span style={{ color: ONLINE, fontSize: 12, fontWeight: 700 }}><IcSpeaker /> {inVoice}</span>}
-            <span style={{ opacity: .55, display: "flex" }}>{isOpen ? <IcChevronUp /> : <IcChevronDown />}</span>
+            <span style={{ opacity: 0.7, display: "flex" }}>{isOpen ? <IcChevronUp /> : <IcChevronDown />}</span>
           </Row>
           {isOpen && <div style={{ margin: "3px 0 0 12px", paddingLeft: 10, borderLeft: `2px solid ${folderColor(f)}` }}>
             {entry.items.map((it) => renderGuild(it.guild, it.index))}
           </div>}
         </div>;
       })}
+      </div>
+    </Panel>
     </Focusable>
   </div>;
 
@@ -198,10 +203,10 @@ export function ServerHub() {
           {liveEvents > 0 ? <span style={{ color: DANGER, fontSize: 12, fontWeight: 700 }}>● {t("event_live")}</span>
             : evs.length > 0 ? <span style={{ opacity: .6, fontSize: 12 }}>{t("events")} · {evs.length}</span> : null}
           {inVoice > 0 && <span style={{ color: ONLINE, fontSize: 12, fontWeight: 700 }}><IcSpeaker /> {inVoice}</span>}
-          <span style={{ opacity: .55, display: "flex" }}>{isOpen ? <IcChevronUp /> : <IcChevronDown />}</span>
+          <span style={{ opacity: 0.7, display: "flex" }}>{isOpen ? <IcChevronUp /> : <IcChevronDown />}</span>
         </Row>;
         return <div key={guild.id} style={{ marginBottom: 7, opacity: guild.hidden ? .5 : 1 }}>
-          {(editMode || showHidden) ? <Focusable flow-children="row" style={{ display: "flex", gap: 5 }}>
+          {(editMode || showHidden) ? <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 5 }}>
             {row}
             {editMode && !showHidden && <>
               <ToolBtn title={t("server_move_up")} disabled={i === 0} onClick={() => move(guild.id, -1)}><IcChevronUp /></ToolBtn>
@@ -211,18 +216,18 @@ export function ServerHub() {
           </Focusable> : row}
           {isOpen && <div style={{ margin: "3px 0 9px 19px", padding: "6px 0 3px 15px", borderLeft: "2px solid rgba(88,101,242,.7)" }}>
             {/* Les membres du serveur, comme le panneau de droite de Discord. */}
-            {openMembers && <Row onClick={() => openMembers(guild.id, guild.name)}><span style={{ width: 28, display: "flex", justifyContent: "center", opacity: .75 }}><FaUsers /></span><span style={{ flex: 1 }}>{t("xv_members")}</span><span style={{ opacity: .55 }}>›</span></Row>}
+            {openMembers && <Row onClick={() => openMembers(guild.id, guild.name)}><span style={{ width: 28, display: "flex", justifyContent: "center", opacity: .75 }}><FaUsers /></span><span style={{ flex: 1 }}>{t("xv_members")}</span><span style={{ opacity: 0.7 }}>›</span></Row>}
             {evs.length > 0 && sectionTitle(t("events").toUpperCase(), true)}
             {evs.map((ev) => {
               const live = ev.status === EVENT_ACTIVE;
               const meta = [live ? "" : whenLabel(ev.start), ev.location, ev.count ? `${ev.count} ${t("event_interested_count")}` : ""].filter(Boolean).join(" · ");
-              return <Focusable key={ev.id} flow-children="row" style={{ display: "flex", gap: 5 }}>
+              return <Focusable key={ev.id} flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 5 }}>
                 <Row flex onClick={() => showModal(<EventDetail ev={ev} />)}>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span style={{ display: "block", fontWeight: 650, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
                       {live && <span style={{ color: DANGER, fontSize: 12, fontWeight: 700 }}>● {t("event_live")} </span>}{ev.name}
                     </span>
-                    {meta && <span style={{ display: "block", fontSize: 11, opacity: .58, marginTop: 2, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{meta}</span>}
+                    {meta && <span style={{ display: "block", fontSize: 11, opacity: 0.7, marginTop: 2, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{meta}</span>}
                   </span>
                 </Row>
                 {live && ev.channel_id && <ToolBtn onClick={() => join(ev.channel_id as string, ev.guild_id)}>{t("event_join")}</ToolBtn>}
@@ -241,8 +246,8 @@ export function ServerHub() {
               const known = channel.threads || [];
               return <div key={channel.id}>
                 {forum
-                  ? <Row active={full} onClick={toggleThreads}><span style={{ width: 28, display: "flex", justifyContent: "center", opacity: .75 }}><IcForum /></span><span style={ellipsis}>{channel.name}</span><span style={{ opacity: .55, display: "flex" }}>{full ? <IcChevronUp /> : <IcChevronDown />}</span></Row>
-                  : <Focusable flow-children="row" style={{ display: "flex", gap: 5 }}>
+                  ? <Row active={full} onClick={toggleThreads}><span style={{ width: 28, display: "flex", justifyContent: "center", opacity: .75 }}><IcForum /></span><span style={ellipsis}>{channel.name}</span><span style={{ opacity: 0.7, display: "flex" }}>{full ? <IcChevronUp /> : <IcChevronDown />}</span></Row>
+                  : <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 5 }}>
                     <Row flex onClick={() => openChat(channel.id, channel.name, false)}><span style={{ width: 28, textAlign: "center", opacity: .65, fontSize: 20 }}>#</span><span style={ellipsis}>{channel.name}</span><IcChat /></Row>
                     <ToolBtn on={full} onClick={toggleThreads}><IcThread />{known.length > 0 ? ` ${known.length}` : ""}</ToolBtn>
                   </Focusable>}
@@ -253,12 +258,12 @@ export function ServerHub() {
             {guild.voice.length > 0 && sectionTitle(t("xv_voice_channels"), evs.length === 0 && guild.text.length === 0)}
             {/* Un salon vocal a aussi son chat écrit (même id que le salon) :
                 A rejoint, droite puis A ouvre ce chat (demande user 15/09). */}
-            {guild.voice.map((channel) => <Focusable key={channel.id} flow-children="row" style={{ display: "flex", gap: 5 }}>
+            {guild.voice.map((channel) => <Focusable key={channel.id} flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 5 }}>
               <Row flex onClick={() => join(channel.id, guild.id)} active={joining === channel.id}><span style={{ width: 28, textAlign: "center", opacity: .75 }}><IcSpeaker /></span><span style={{ flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{joining === channel.id ? t("connecting") : channel.name}</span><MemberAvatars members={channel.members || []} /></Row>
               {/* Bouton libellé, comme « Appeler » sur les MP (retour user 15/09). */}
               <ToolBtn onClick={() => openChat(channel.id, channel.name, false)}><IcChat /> {t("xv_voice_chat")}</ToolBtn>
             </Focusable>)}
-            {evs.length === 0 && guild.text.length === 0 && guild.voice.length === 0 && <div style={{ opacity: .55, padding: "6px 4px" }}>{t("xv_no_channels_access")}</div>}
+            {evs.length === 0 && guild.text.length === 0 && guild.voice.length === 0 && <div style={{ opacity: 0.7, padding: "6px 4px" }}>{t("xv_no_channels_access")}</div>}
           </div>}
         </div>;
   }

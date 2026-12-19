@@ -776,7 +776,12 @@ window.Vencord.Plugins.plugins.Steamcord = {
             let enabled = false;
             let visible = new Set();
             const suspended = new Set();
-            const closing = new Set();
+            // #143 : clé -> { tries, next }. Un seul essai ne suffisait pas : Discord
+            // ouvre parfois le stream tout seul APRÈS notre fermeture, et le son
+            // jouait alors jusqu'à la fin de l'appel. On réessaie tant qu'il est
+            // reçu, de moins en moins souvent (3, 6, 12, 24 puis 30 s).
+            const closing = new Map();
+            const now = deps.now || Date.now;
             const allowed = uid => !enabled || visible.has(uid) || deps.hasPov(uid);
             const enforce = () => {
                 if (enabled) {
@@ -785,9 +790,12 @@ window.Vencord.Plugins.plugins.Steamcord = {
                     }
                     for (const stream of deps.subscriptions()) {
                         if (!stream.viewing || allowed(stream.userId)) { closing.delete(stream.key); continue; }
-                        if (closing.has(stream.key)) continue;
-                        closing.add(stream.key);
-                        try { deps.close(stream.key); } catch (_) { closing.delete(stream.key); }
+                        const last = closing.get(stream.key);
+                        if (last && now() < last.next) continue;
+                        const tries = (last ? last.tries : 0) + 1;
+                        closing.set(stream.key, { tries, next: now() + Math.min(30000, 3000 * 2 ** (tries - 1)) });
+                        try { deps.close(stream.key); } catch (_) { closing.delete(stream.key); continue; }
+                        if (tries === 2) deps.retried?.();
                     }
                 }
                 for (const uid of [...suspended]) {
@@ -816,10 +824,23 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 if (!channel || !window.__sc_streamsForChannel) return [];
                 const me = window.__scCompat.store("UserStore")?.getCurrentUser?.()?.id;
                 const streams = window.__scCompat.store("ApplicationStreamingStore");
-                return window.__sc_streamsForChannel(channel).map(({ key, s }) => ({
-                    key, userId: s.ownerId || s.userId,
-                    viewing: (s.ownerId || s.userId) !== me && (streams?.getViewerIds?.(key) || []).includes(me),
-                }));
+                // #143 : la liste des spectateurs peut ne pas nous contenir alors que
+                // le son arrive. Une connexion média « stream » vers ce propriétaire
+                // prouve qu'on le reçoit.
+                const receiving = new Set();
+                try {
+                    for (const c of window.__scCompat.store("MediaEngineStore").getMediaEngine().connections)
+                        if (c.context === "stream" && c.streamUserId) receiving.add(c.streamUserId);
+                } catch (_) {}
+                return window.__sc_streamsForChannel(channel).map(({ key, s }) => {
+                    const owner = s.ownerId || s.userId;
+                    return { key, userId: owner, viewing: !!me && owner !== me &&
+                        ((streams?.getViewerIds?.(key) || []).includes(me) || receiving.has(owner)) };
+                });
+            },
+            retried: () => {
+                try { window.STEAMCORD_WS.send(JSON.stringify({ type: "$diag",
+                    m: "[stream] stream non regardé toujours reçu après fermeture → nouvel essai" })); } catch (_) {}
             },
             close: key => {
                 const close = Vencord.Webpack.findByCode('"STREAM_CLOSE",streamKey');
@@ -1454,6 +1475,14 @@ window.Vencord.Plugins.plugins.Steamcord = {
         // (qui n'existe plus). On localise le proto store dont getCurrentValue()
         // expose .status, puis on mute via updateAsync("status", ...).
         // BEGIN CONVERSATION SHORTCUTS
+        // Discord's own two extra icons: live (any streaming activity), or online on a phone only (#146).
+        function presenceBadge(id) {
+            const PS = window.__scCompat.store("PresenceStore");
+            try {
+                if ((PS?.getActivities?.(id) || []).some(a => a?.type === 1)) return "streaming";
+                return PS?.isMobileOnline?.(id) ? "mobile" : null;
+            } catch (_) { return null; }
+        }
         function conversationShortcuts(action, channelId, pinned, dmPins = [], expectedAccount) {
             const C = Vencord.Webpack.Common;
             const uid = String(C.UserStore.getCurrentUser()?.id || "");
@@ -1490,10 +1519,14 @@ window.Vencord.Plugins.plugins.Steamcord = {
                 if (!readable(channel)) return null;
                 const dm = !channel.guild_id;
                 const guild = channel.guild_id ? C.GuildStore.getGuild(channel.guild_id) : null;
-                const names = (channel.recipients || []).map(id => C.UserStore.getUser(id))
-                    .filter(Boolean).map(u => u.globalName || u.username);
-                const name = channel.name || names.join(", ") || "Discord";
-                return { id, name, dm, guild: guild?.name || "", pinned: favorites.includes(id) };
+                const people = (channel.recipients || []).map(id => C.UserStore.getUser(id)).filter(Boolean);
+                const name = channel.name || people.map(u => window.__scCompat.store("RelationshipStore")?.getNickname?.(u.id)
+                    || u.globalName || u.username).join(", ") || "Discord";
+                const account_name = channel.name || people.map(u => u.username).join(", ") || name;
+                // A group has no status of its own (#146).
+                const status = channel.type === 1 && people.length === 1
+                    ? window.__scCompat.store("PresenceStore")?.getStatus?.(people[0].id) || "offline" : null;
+                return { id, name, account_name, dm, guild: guild?.name || "", pinned: favorites.includes(id), status, badge: status ? presenceBadge(people[0].id) : null };
             }).filter(Boolean);
         }
         // END CONVERSATION SHORTCUTS
@@ -1537,35 +1570,54 @@ window.Vencord.Plugins.plugins.Steamcord = {
         // vidéo ne peut pas passer par la websocket en base64 (un tiers de
         // volume en plus, sur la boucle qui sert aussi la voix) : le client va
         // la chercher en HTTP local et la remet ici.
-        function uploadFileToChannel(channelId, file) {
-            return new Promise((resolve, reject) => {
+        async function uploadFileToChannel(channelId, file) {
+            const sent = await uploadOnly(channelId, file);
+            if (!sent) return false;
+            postFiles(channelId, [sent]);
+            return true;
+        }
+
+        // #141 : téléverser sans publier, pour réunir plusieurs fichiers dans un
+        // seul message. Rend ce que Discord attend dans `attachments`, ou null.
+        function uploadOnly(channelId, file) {
+            return new Promise((resolve) => {
                 const upload = new CloudUpload({
                     file: file,
                     isClip: false,
                     isThumbnail: false,
                     platform: 1,
                 }, channelId, false, 0);
-                upload.on("complete", () => {
-                    Vencord.Webpack.Common.RestAPI.post({
-                        url: `/channels/${channelId}/messages`,
-                        body: {
-                            channel_id: channelId,
-                            content: "",
-                            nonce: Vencord.Webpack.Common.SnowflakeUtils.fromTimestamp(Date.now()),
-                            sticker_ids: [],
-                            type: 0,
-                            attachments: [{
-                                id: "0",
-                                filename: upload.filename,
-                                uploaded_filename: upload.uploadedFilename
-                            }]
-                        }
-                    });
-                    resolve(true);
-                });
-                upload.on("error", () => resolve(false))
+                upload.on("complete", () => resolve({
+                    filename: upload.filename,
+                    uploaded_filename: upload.uploadedFilename
+                }));
+                upload.on("error", () => resolve(null))
                 upload.upload();
             })
+        }
+
+        async function postFiles(channelId, files) {
+            try {
+                await Vencord.Webpack.Common.RestAPI.post({
+                    url: `/channels/${channelId}/messages`,
+                    body: {
+                        channel_id: channelId,
+                        content: "",
+                        nonce: Vencord.Webpack.Common.SnowflakeUtils.fromTimestamp(Date.now()),
+                        sticker_ids: [],
+                        type: 0,
+                        attachments: files.map((f, i) => ({
+                            id: String(i), filename: f.filename, uploaded_filename: f.uploaded_filename
+                        }))
+                    }
+                });
+                return true;
+            } catch (e) {
+                window.STEAMCORD_WS?.send(JSON.stringify({
+                    type: "$diag", m: "[envoi] message refusé par Discord : " + (e?.status ?? e?.message ?? e)
+                }));
+                return false;
+            }
         }
 
         let MediaEngineStore, FluxDispatcher;
@@ -1619,6 +1671,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                     const custom = acts.find(a => a && a.type === 4);
                                     return {
                                         status: PS?.getStatus?.(id) || "offline",
+                                        badge: presenceBadge(id),
                                         activity: main ? { type: main.type, name: main.name || "", details: main.details || "", state: main.state || "", start: main.timestamps?.start || null } : null,
                                         custom: custom && (custom.state || custom.emoji) ? { text: custom.state || "", emoji: custom.emoji && !custom.emoji.id ? (custom.emoji.name || "") : "", emoji_id: custom.emoji?.id || null, emoji_animated: !!custom.emoji?.animated } : null,
                                     };
@@ -1655,7 +1708,9 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                     // Server nickname of a voice participant: Discord shows it
                                     // before the display name in a server's voice channel.
                                     const GMS = window.__scCompat.store("GuildMemberStore");
-                                    result = (data.guild_id && GMS?.getNick?.(data.guild_id, data.id)) || "";
+                                    // Then the nickname given to a friend, also in DM calls (#148).
+                                    result = (data.guild_id && GMS?.getNick?.(data.guild_id, data.id))
+                                        || window.__scCompat.store("RelationshipStore")?.getNickname?.(data.id) || "";
                                     break;
                                 }
                                 case "$getchannel":
@@ -1741,6 +1796,13 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                 }
                                 case "$screenshot":
                                     result = await sendAttachmentToChannel(data.channel_id, data.attachment_b64, "screenshot.jpg");
+                                    break;
+                                case "$upload_screenshot":
+                                    result = await uploadOnly(data.channel_id,
+                                        dataURLtoFile(data.attachment_b64, data.filename));
+                                    break;
+                                case "$post_files":
+                                    result = await postFiles(data.channel_id, data.files);
                                     break;
                                 case "$set_user_volume": {
                                     // context "default" = voix, "stream" = audio du Go Live (volumes indépendants).
@@ -2322,13 +2384,14 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                             : [];
                                         const recipients = recipientIds.map(id => {
                                             const u = US?.getUser?.(id);
-                                            return { id: String(id), username: u?.username ?? String(id), global_name: u?.globalName ?? null, avatar: u?.avatar ?? null, relationship: window.__scCompat.store("RelationshipStore")?.getRelationshipType?.(id) ?? 0, ...scPresenceOf(id) };
+                                            return { id: String(id), username: u?.username ?? String(id), global_name: u?.globalName ?? null, nick: window.__scCompat.store("RelationshipStore")?.getNickname?.(id) || null, avatar: u?.avatar ?? null, relationship: window.__scCompat.store("RelationshipStore")?.getRelationshipType?.(id) ?? 0, ...scPresenceOf(id) };
                                         });
                                         const name = ch.name || (recipients.length === 1 ? recipients[0].username : `Group (${recipients.length + 1})`);
                                         return {
                                             id: String(ch.id),
                                             type: ch.type ?? 1,
                                             name,
+                                            unnamed: !ch.name,
                                             icon: ch.icon ?? null,
                                             recipients,
                                             active_call: activeCall,
@@ -2379,11 +2442,13 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                 // on les demande comme lui, par plages de 100 (GUILD_SUBSCRIPTIONS_CHANNEL), puis
                                 // on lit ChannelMemberStore — groupes par rôle affiché à part + en ligne/hors ligne.
                                 case "$get_guild_members": {
-                                    const Wp = Vencord.Webpack, Cm = Wp.Common;
+                                    // Jamais Webpack.findStore en direct : il peut échouer pour tous les stores
+                                    // (« Reflect.get called on non-object », mesuré le 18/12) ; __scCompat a la reprise.
+                                    const Cm = Vencord.Webpack.Common, store = window.__scCompat.store;
                                     const gid = String(data.guild_id);
                                     const start = Math.max(0, parseInt(data.start || 0, 10) || 0);
-                                    const GCS = Wp.findStore("GuildChannelStore"), CMS = Wp.findStore("ChannelMemberStore");
-                                    const RS = Wp.findStore("RelationshipStore"), GRS = Wp.findStore("GuildRoleStore");
+                                    const GCS = store("GuildChannelStore"), CMS = store("ChannelMemberStore");
+                                    const RS = store("RelationshipStore"), GRS = store("GuildRoleStore");
                                     const US = Cm.UserStore;
                                     // La liste des membres de Discord dépend du SALON : seuls ceux qui peuvent le
                                     // voir y figurent. Le 1er salon d'un serveur est souvent privé
@@ -2411,7 +2476,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                         await new Promise(r => setTimeout(r, 200));
                                     }
                                     const roleInfo = {};
-                                    try { for (const r of (GRS?.getSortedRoles?.(gid) || [])) roleInfo[r.id] = { name: r.name, position: r.position }; } catch (_) {}
+                                    try { for (const r of Object.values(GRS?.getSortedRoles?.(gid) || GRS?.getUnsafeMutableRoles?.(gid) || {})) roleInfo[r.id] = { name: r.name, position: r.position }; } catch (_) {}
                                     const meId = US?.getCurrentUser?.()?.id;
                                     const allRows = props?.rows || [];
                                     // Le nombre de membres d'un groupe vit dans props.groups, pas dans la
@@ -3431,7 +3496,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                               (ch.recipients && ch.recipients[0]);
                                     const u = (r && typeof r === "object") ? r
                                             : Vencord.Webpack.Common.UserStore.getUser(r);
-                                    if (!caller) caller = u?.global_name || u?.username || "Discord";
+                                    if (!caller) caller = u?.globalName || u?.global_name || u?.username || "Discord";
                                     if (u?.id && u?.avatar)
                                         caller_avatar = "https://cdn.discordapp.com/avatars/" + u.id + "/" + u.avatar + ".png?size=64";
                                     window.STEAMCORD_WS.send(JSON.stringify({ type: "CALL_RING", caller, caller_avatar, channel_id: String(e.channelId) }));
@@ -3447,7 +3512,7 @@ window.Vencord.Plugins.plugins.Steamcord = {
                                 window.STEAMCORD_WS.send(JSON.stringify({
                                     type: "TYPING_START",
                                     channel_id: String(e.channelId),
-                                    username: u?.global_name || u?.username || "…",
+                                    username: u?.globalName || u?.global_name || u?.username || "…",
                                 }));
                             }
                         } else if ((e.type === "MESSAGE_CREATE" || e.type === "MESSAGE_UPDATE")

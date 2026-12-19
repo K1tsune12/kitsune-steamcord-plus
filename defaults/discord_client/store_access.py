@@ -37,8 +37,8 @@ class User:
         self.discriminator = r["discriminator"]
         self.avatar = r["avatar"]
         self.global_name = r.get("globalName") or r.get("global_name") or self.global_name or ""
-        if guild_id:
-            self.nick = await api.get_nick(guild_id, self.id)
+        # Surnom de serveur, sinon celui qu'on a donné à un ami (MP compris).
+        self.nick = await api.get_nick(guild_id, self.id)
 
     def apply_names(self, vs):
         """Take nick / global name from a voice-state payload when it carries
@@ -166,6 +166,13 @@ class StoreAccess:
 
     async def post_screenshot(self, channel_id, data):
         return await self._store_access_request("$screenshot", channel_id=channel_id, attachment_b64=data)
+
+    async def upload_screenshot(self, channel_id, data, filename):
+        return await self._store_access_request("$upload_screenshot", channel_id=channel_id,
+                                                attachment_b64=data, filename=filename)
+
+    async def post_files(self, channel_id, files):
+        return await self._store_access_request("$post_files", channel_id=channel_id, files=files)
 
     async def get_screen_bounds(self):
         return await self._store_access_request("$get_screen_bounds")

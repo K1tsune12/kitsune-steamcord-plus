@@ -252,8 +252,12 @@ _REHANDSHAKE_JS = """
 # navigation en cours → page sans STEAMCORD_WS pour toujours, QAM figé sur
 # « Initialisation… ». STEAMCORD_IS_VESKTOP est posé en tête du script injecté :
 # son absence = document jamais injecté (pas de risque de double exécution).
+# #136 : réseau pas encore prêt au démarrage → Chromium affiche SA page d'erreur.
+# Notre script y tourne aussi (mesuré), donc elle passait pour Discord et n'était
+# jamais rechargée : « Initialisation… » jusqu'à une relance à la main.
 _CLIENT_MISSING_JS = """
-(() => (document.readyState === "complete" && !window.STEAMCORD_IS_VESKTOP) ? "missing" : "ok")()
+(() => location.protocol === "chrome-error:" ? "offline"
+  : (document.readyState === "complete" && !window.STEAMCORD_IS_VESKTOP) ? "missing" : "ok")()
 """
 
 
@@ -264,6 +268,7 @@ async def _ensure_handshake(tab: Tab):
     # (never "loaded" until the user scans) doesn't loop forever.
     reloads = 0
     tries = 30
+    offline = 0
     while tries > 0:
         if not discord_runtime.enabled or Plugin.discord_tab is not tab:
             return
@@ -273,6 +278,19 @@ async def _ensure_handshake(tab: Tab):
         try:
             res = await tab.evaluate(_CLIENT_MISSING_JS, wait=True)
             val = (((res or {}).get("result") or {}).get("result") or {}).get("value")
+            if val == "offline":
+                # Sans limite : le réseau peut revenir bien plus tard (Wi-Fi, VPN).
+                if not offline:
+                    logger.warning("[launchdiag] Discord injoignable (page d'erreur réseau) → "
+                                   "rechargement jusqu'au retour du réseau")
+                offline += 1
+                tries = 30
+                await tab._send_devtools_cmd({"method": "Page.reload", "params": {}}, False)
+                await sleep(min(30, 3 * offline))
+                continue
+            if offline:
+                logger.info(f"[launchdiag] Discord de nouveau joignable après {offline} rechargement(s)")
+                offline = 0
             if val == "missing" and reloads < 2:
                 reloads += 1
                 tries = 30
@@ -1046,6 +1064,7 @@ class Plugin:
         create_task(cls._autoupdate_check())
         cls._load_audio_cfg()
         cls.evt_handler.on_logged_in = cls._on_logged_in
+        cls.evt_handler.account_names = (await cls.get_open_view())["names"] == "account"
         cls.evt_handler.on_own_stream_stop = cls._golive_ended
         cls.evt_handler.on_golive_wait = cls._golive_wait_toast
         create_task(cls.apply_stream_prefs())
@@ -1158,7 +1177,10 @@ class Plugin:
             await sleep(3600)
 
     @classmethod
-    async def _toast(cls, title, body):
+    async def _toast(cls, title, body, urgent=False):
+        """`urgent` : affiché même pendant un live (mode streamer). Réservé aux
+        avis sur le partage en cours, sans rien de privé : retenus jusqu'à la
+        fin, ils arrivaient trop tard pour servir (#144)."""
         try:
             # On passe par le dispatcher du frontend (notify.ts) : il fabrique un
             # persona factice à partir du titre, donc la notif s'affiche au nom
@@ -1166,7 +1188,7 @@ class Plugin:
             # Sans ça on retombait sur DisplayClientNotification avec le SteamID
             # de l'utilisateur COURANT → la notif portait son pseudo et son
             # avatar Steam, comme s'il se l'était envoyée (retour user).
-            payload = dumps({"title": title, "body": body, "kind": "plugin"})
+            payload = dumps({"title": title, "body": body, "kind": "plugin", "urgent": urgent})
             payload = payload.replace("\\", "\\\\").replace("'", "\\'")
             await cls.shared_js_tab.ensure_open()
             await cls.shared_js_tab.evaluate(
@@ -1472,6 +1494,8 @@ class Plugin:
     # mode Jeu, Steam peut s'arrêter sans écrire son localStorage sur le disque,
     # et l'interrupteur revenait alors à son ancienne valeur au redémarrage.
     _VIEW_MENUS = ("on", "off")
+    # Nom des gens dans les MP et les appels (#148) : nom affiché ou identifiant.
+    _VIEW_NAMES = ("display", "account")
     # Plancher de l'opacité du voile (#52) : en dessous, l'UI Steam et le jeu
     # transparaissent au point de rendre la vue illisible.
     _VEIL_MIN = 60
@@ -1492,18 +1516,20 @@ class Plugin:
             "src": cfg.get("src") if cfg.get("src") in cls._VIEW_SRCS else None,
             "big": cfg.get("big") if cfg.get("big") in cls._VIEW_BIGS else None,
             "menu": cfg.get("menu") if cfg.get("menu") in cls._VIEW_MENUS else None,
+            "names": cfg.get("names") if cfg.get("names") in cls._VIEW_NAMES else None,
             # Opacité du voile en pourcent (#52). Bornée ici aussi : ce fichier
             # est éditable à la main, et un 0 y ferait disparaître le fond.
             "veil": veil if isinstance(veil, int) and cls._VEIL_MIN <= veil <= 100 else None,
         }
 
     @classmethod
-    async def set_open_view(cls, top=None, src=None, big=None, veil=None, menu=None):
+    async def set_open_view(cls, top=None, src=None, big=None, veil=None, menu=None, names=None):
         """Chaque valeur se pose seule : le front envoie celle qui change."""
         from json import dump as _dump
         cfg = {k: v for k, v in (await cls.get_open_view()).items() if v is not None}
         for key, val, allowed in (("top", top, cls._VIEW_TOPS), ("src", src, cls._VIEW_SRCS),
-                                  ("big", big, cls._VIEW_BIGS), ("menu", menu, cls._VIEW_MENUS)):
+                                  ("big", big, cls._VIEW_BIGS), ("menu", menu, cls._VIEW_MENUS),
+                                  ("names", names, cls._VIEW_NAMES)):
             if val is None:
                 continue
             if val not in allowed:
@@ -1526,6 +1552,12 @@ class Plugin:
         except Exception as e:
             logger.warning(f"save {cls._VIEW_CFG} failed: {e!r}")
             return {"ok": False, "error": str(e)}
+        if names is not None:
+            # Listes et appel en cours à jour tout de suite, sans réouverture.
+            cls.evt_handler.account_names = names == "account"
+            cls.evt_handler.state_changed_event.set()
+            await emit("dm_channels_changed", {})
+            await emit("conversation_shortcuts_changed", {})
         return {"ok": True, **cfg}
 
     # ── Notifications en jeu (#25) ────────────────────────────────────────────
@@ -2570,9 +2602,12 @@ class Plugin:
     @classmethod
     async def get_conversation_shortcuts(cls):
         from discord_client.dm_preferences import load_pins
-        return await cls.evt_handler.api._store_access_request(
+        rows = await cls.evt_handler.api._store_access_request(
             "$conversation_shortcuts", action="list", dm_pins=load_pins(cls.evt_handler.me.id),
             account=str(cls.evt_handler.me.id))
+        if isinstance(rows, list) and getattr(cls.evt_handler, "account_names", False):
+            rows = [{**r, "name": r.get("account_name") or r.get("name")} for r in rows]
+        return rows
 
     @classmethod
     async def visit_conversation(cls, channel_id):
@@ -2759,6 +2794,17 @@ class Plugin:
             return True
 
         await cls._toast("Steamcord", "Error while posting screenshot")
+
+    # #141 : plusieurs photos dans un seul message — on téléverse chacune, puis
+    # on publie le tout.
+    @classmethod
+    async def upload_screenshot(cls, channel_id, data):
+        return await cls.evt_handler.api.upload_screenshot(channel_id, data, "screenshot.jpg")
+
+    @classmethod
+    async def post_files(cls, channel_id, files):
+        logger.info(f"Posting {len(files)} screenshots to {channel_id}")
+        return bool(await cls.evt_handler.api.post_files(channel_id, files))
 
     @classmethod
     async def get_screen_bounds(cls):
@@ -3051,6 +3097,8 @@ class Plugin:
         channels = await cls.evt_handler.api.get_dm_channels()
         if not isinstance(channels, list):
             return channels
+        from steamcord_lib.names import name_channels
+        channels = name_channels(channels, getattr(cls.evt_handler, "account_names", False))
         return order_channels(channels, load_pins(cls.evt_handler.me.id))
 
     @classmethod
@@ -3492,7 +3540,7 @@ class Plugin:
                             cls._pw_wedge_toasted = True
                             await cls._toast("Steamcord",
                                              "Screen capture stopped responding. Recovery was "
-                                             "attempted automatically — try Go Live again.")
+                                             "attempted automatically — try Go Live again.", urgent=True)
                         await sleep(15)
                         continue
                     if getattr(cls, "_pw_wedge_misses", 0):
@@ -3540,6 +3588,7 @@ class Plugin:
     # #91 (BeanieBoy981, 07/11) : même cause, autre symptôme — l'image partagée
     # découpée en quatre copies ; corrigé chez lui en coupant l'enregistrement.
     _steam_rec_warned = False
+    _steam_rec_seen = ""
 
     @staticmethod
     def _gamescope_format(objs):
@@ -3555,15 +3604,40 @@ class Plugin:
                     return str(f["format"])
         return None
 
+    @staticmethod
+    def _is_client_node(name):
+        """Node PipeWire de notre Discord : Vesktop, ou Equibop à sa place (#31)."""
+        return any(k in str(name).lower() for k in ("vesktop", "equibop"))
+
     @classmethod
     async def _warn_steam_recording(cls, nodes, objs=None):
         vids = [nm for nm, mc in nodes.values() if mc == "Stream/Input/Video"]
-        sharing = any("vesktop" in nm.lower() for nm in vids)
+        capturing = any(cls._is_client_node(nm) for nm in vids)
         steam_rec = any(nm == "steam" for nm in vids)
+        fmt = cls._gamescope_format(objs)
+        # #144 : en NV12, Chromium peut abandonner sa capture entre deux sondages
+        # (15 s) : le node vesktop n'est alors jamais vu et l'alerte restait
+        # muette, pendant que Discord diffusait le son sans image. Discord dit
+        # s'il partage : on s'y fie, mais seulement si NV12 est constaté.
+        try:
+            live = bool(cls.evt_handler.me.is_live)
+        except Exception:
+            live = False
+        sharing = capturing or live
+        # #144 : partage et enregistrement ensemble, mais pas d'alerte → le journal
+        # doit dire pourquoi (format, capture vue ou non), à chaque changement.
+        seen = (f"partage + enregistrement Steam : format={fmt} capture={capturing} "
+                f"discord_live={live}") if steam_rec and sharing else ""
+        if seen != cls._steam_rec_seen:
+            cls._steam_rec_seen = seen
+            if seen:
+                logger.info(f"[screendiag] {seen}")
         # Mesuré 06/10 : le partage ne casse QUE si l'enregistrement Steam a
         # imposé NV12 avant lui (Chromium n'en tire rien). En BGRx (partage
         # démarré d'abord), les deux cohabitent → pas d'alerte.
-        if steam_rec and sharing and cls._gamescope_format(objs) not in (None, "NV12"):
+        if steam_rec and sharing and fmt not in (None, "NV12"):
+            return
+        if steam_rec and not capturing and fmt != "NV12":
             return
         if not (sharing and steam_rec):
             if not sharing:
@@ -3583,7 +3657,7 @@ class Plugin:
                          "Steam's game recording started before your screen share, which can "
                          "freeze it or split the image into copies. Next time, start the share "
                          "before the recording, or turn off background recording before "
-                         "launching the game.")
+                         "launching the game.", urgent=True)
 
     # Nombre de tours de screendiag (15 s chacun) pendant lesquels un
     # consommateur fantôme doit persister avant qu'on redémarre Vesktop.
@@ -3640,7 +3714,7 @@ class Plugin:
                 info = o.get("info", {}) or {}
                 out_id = info.get("output-node-id")
                 in_id = info.get("input-node-id")
-                if out_id in src and "vesktop" in (nodes.get(in_id, ("", ""))[0]).lower():
+                if out_id in src and cls._is_client_node(nodes.get(in_id, ("", ""))[0]):
                     ghost = True
                     break
         if not ghost:
@@ -3694,7 +3768,7 @@ class Plugin:
         if await _v.kill_for_recovery("[screendiag]"):
             await cls._toast("Steamcord",
                              "Screen capture was stuck and has been released. "
-                             "Discord is reconnecting — Go Live works again.")
+                             "Discord is reconnecting — Go Live works again.", urgent=True)
 
     @classmethod
     async def logout_discord(cls):
@@ -3880,7 +3954,7 @@ class Plugin:
     def _is_vesktop_stream(s):
         props = s.get("properties", {}) or {}
         blob = " ".join(str(v) for v in props.values()).lower()
-        return ("vesktop" in blob) or ("discord" in blob) or ("electron" in blob)
+        return ("vesktop" in blob) or ("equibop" in blob) or ("discord" in blob) or ("electron" in blob)
 
     @staticmethod
     def _is_accessibility_stream(s):
@@ -4005,6 +4079,22 @@ class Plugin:
     def _chat_mix_wanted(cls):
         return cls._chat_mix != 50 or bool(cls._mix_touched) or bool(cls._load_mix_apps())
 
+    # Écoutes `pactl subscribe` en cours, arrêtées au déchargement. Sans ça,
+    # chaque rechargement en laissait une orpheline, et au bout d'une soixantaine
+    # PipeWire refuse toute nouvelle application (64 connexions au plus) : plus
+    # de son nulle part jusqu'au redémarrage (mesuré le 16/12).
+    _pactl_subs: set = set()
+
+    @classmethod
+    async def _pactl_subscribe(cls):
+        from asyncio import create_subprocess_exec
+        import vesktop
+        proc = await create_subprocess_exec(
+            "pactl", "subscribe", stdout=PIPE, stderr=DEVNULL,
+            env=dict(vesktop._user_env(), LC_ALL="C", LANG="C"))
+        cls._pactl_subs = {p for p in cls._pactl_subs if p.returncode is None} | {proc}
+        return proc
+
     @classmethod
     async def _chat_mix_event_watcher(cls):
         """Applique Chat Mix dès qu'un flux apparaît (#107).
@@ -4015,18 +4105,14 @@ class Plugin:
         signale les créations et changements. Un flux déjà présent peut changer
         de volume ou de sortie sans être recréé. Nos propres changements sont
         sans effet supplémentaire : _apply_chat_mix ne réécrit pas sa cible."""
-        from asyncio import create_subprocess_exec, wait_for, TimeoutError as _TO
-        from asyncio.subprocess import PIPE as _PIPE
-        import vesktop
+        from asyncio import wait_for, TimeoutError as _TO
         while True:
             if not cls._chat_mix_wanted():
                 await sleep(4)
                 continue
             proc = None
             try:
-                proc = await create_subprocess_exec(
-                    "pactl", "subscribe", stdout=_PIPE, stderr=DEVNULL,
-                    env=dict(vesktop._user_env(), LC_ALL="C", LANG="C"))
+                proc = await cls._pactl_subscribe()
                 while cls._chat_mix_wanted():
                     try:
                         line = await wait_for(proc.stdout.readline(), timeout=5)
@@ -5099,17 +5185,13 @@ class Plugin:
     @classmethod
     async def _golive_wait_for_stream_audio(cls):
         """Attend RecordStream avec `pactl subscribe`, sans sondage actif."""
-        from asyncio import create_subprocess_exec, wait_for, TimeoutError as _TO
-        from asyncio.subprocess import PIPE as _PIPE
+        from asyncio import wait_for, TimeoutError as _TO
         from time import monotonic
-        import vesktop
         proc = None
         try:
             if await cls._golive_route_stream_audio():
                 return
-            proc = await create_subprocess_exec(
-                "pactl", "subscribe", stdout=_PIPE, stderr=DEVNULL,
-                env=dict(vesktop._user_env(), LC_ALL="C", LANG="C"))
+            proc = await cls._pactl_subscribe()
             # Évite la course entre le premier état et l'abonnement : RecordStream
             # peut apparaître exactement pendant ces quelques millisecondes.
             if await cls._golive_route_stream_audio():
@@ -5299,7 +5381,7 @@ class Plugin:
         secs = m.group(1) if m else "a few"
         await cls._toast("Steamcord",
                          f"Go Live starts in {secs} s — the previous share is still "
-                         "being released.")
+                         "being released.", urgent=True)
 
     # ── Partage d'écran via CAMÉRA virtuelle (contournement gamescope) ──────────
     # gamescope n'a pas de portail → Go Live (getDisplayMedia) = écran noir. À la
@@ -7143,6 +7225,8 @@ class Plugin:
         # SIGKILL ne coûte rien et ne peut pas attendre.
         _kill(getattr(cls, "webrtc_server", None), "webrtc_server")
         _kill(getattr(cls, "portal_shim", None), "portal_shim")
+        for sub in cls._pactl_subs:
+            _kill(sub, "pactl subscribe")
         proc = getattr(cls, "golive_preview", None)
         if proc is not None and proc.returncode is None:
             _kill(proc, "golive_preview")
