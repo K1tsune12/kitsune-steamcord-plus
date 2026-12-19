@@ -90,7 +90,7 @@ import { DiscordRuntimeControl, WaitingGameMode } from "./components/DiscordRunt
 import { ProxySection } from "./components/ProxySettings";
 import { t, errText, LOCALES, getLocaleChoice, setLocaleChoice } from "./i18n";
 import { PLUGIN_NAME } from "./pluginName";
-import { startGameStatus, stopGameStatus, syncGameStatus } from "./gameStatus";
+import { startGameStatus, stopGameStatus, syncGameStatus, DeviceInfo, getDeviceInfo, setDeviceInfo, autoDeviceText } from "./gameStatus";
 import {
   call,
   addEventListener,
@@ -844,7 +844,52 @@ const RpcDeviceToggle = () => {
         onChange={(v: boolean) => { setOn(v); call("set_rpc_device_enabled", v).catch(() => {}); }}
         bottomSeparator="none"
       />
+      {on && <RpcDeviceName />}
     </SR>
+  );
+};
+
+// Plus: the device line names this device automatically, or as typed here.
+const RpcDeviceName = () => {
+  const [info, setInfo] = useState<DeviceInfo | null>(getDeviceInfo());
+  const [name, setName] = useState(getDeviceInfo()?.name ?? "");
+  useEffect(() => {
+    call<[], DeviceInfo>("get_rpc_device_info")
+      .then((i) => { if (i && typeof i.kind === "string") { setInfo(i); setName(i.name || ""); } })
+      .catch(() => {});
+  }, []);
+  if (!info) return null;
+  const save = (next: DeviceInfo) => {
+    setInfo(next);
+    setDeviceInfo(next);
+    call("set_rpc_device_name", next.mode, next.name).catch(() => {});
+  };
+  const auto = autoDeviceText(info.kind) || t("rpc_device_none");
+  const opts = [
+    { data: "auto", label: `${t("rpc_device_auto")} (${auto})` },
+    { data: "custom", label: t("rpc_device_custom") },
+  ];
+  return (
+    <>
+      <Labeled label={t("rpc_device_label")} note={t("rpc_device_label_desc")}>
+        <Dropdown
+          rgOptions={opts as any}
+          selectedOption={info.mode}
+          onChange={(o: any) => save({ ...info, mode: o.data === "custom" ? "custom" : "auto", name })}
+        />
+      </Labeled>
+      {info.mode === "custom" && (
+        <TextField
+          label={t("rpc_device_name")}
+          description={t("rpc_device_name_desc")}
+          value={name}
+          bShowClearAction
+          // Saved when the field is left, not on every key.
+          onChange={(e: any) => setName(e?.target?.value ?? "")}
+          onBlur={() => save({ ...info, mode: "custom", name })}
+        />
+      )}
+    </>
   );
 };
 

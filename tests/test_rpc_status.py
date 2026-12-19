@@ -14,14 +14,16 @@ def plugin():
     p = methods({'set_rpc', 'set_rpc_status', '_rpc_status_push_soon', '_rpc_status_push',
                  'set_rpc_status_enabled', '_rpc_status_pref', '_rpc_cfg', '_rpc_cfg_save',
                  'set_rpc_device_enabled', '_rpc_device_pref', 'get_rpc_device_enabled',
-                 '_rpc_pref', '_rpc_detect_pref', '_rpc_override_pref'},
+                 '_rpc_pref', '_rpc_detect_pref', '_rpc_override_pref',
+                 '_device_kind', 'get_rpc_device_info', 'set_rpc_device_name'},
                 create_task=asyncio.ensure_future, _suspended_ms=lambda: 0)
     tmp = tempfile.TemporaryDirectory()
     p._tmp = tmp
     p._RPC_CFG = os.path.join(tmp.name, 'steamcord-rpc.json')
     p._rpc_game, p._rpc_since = None, None
     p._rpc_enabled = p._rpc_detect = p._rpc_override = p._rpc_status_enabled = None
-    p._rpc_device_enabled = None
+    p._rpc_device_enabled = p._rpc_device_mode = p._rpc_device_name = None
+    p._device_kind_cache = None
     p._rpc_status, p._rpc_status_sent_at, p._rpc_status_timer = '', None, None
     p._rpc_device = ''
     p._rpc_slept0 = p._rpc_paused_ms = 0
@@ -86,7 +88,8 @@ class RpcStatusTests(unittest.IsolatedAsyncioTestCase):
         await self.p.set_rpc_status_enabled(False)
         with open(self.p._RPC_CFG, encoding='utf-8') as f:
             self.assertEqual(json.load(f), {'enabled': True, 'detect_launcher_games': True,
-                                            'override': '', 'show_status': False, 'show_device': True})
+                                            'override': '', 'show_status': False, 'show_device': True,
+                                            'device_mode': 'auto', 'device_name': ''})
         self.p._rpc_enabled = self.p._rpc_detect = self.p._rpc_override = self.p._rpc_status_enabled = None
         self.assertFalse(self.p._rpc_status_pref(), 'read back after a restart')
 
@@ -109,6 +112,53 @@ class RpcStatusTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(json.load(f)['show_device'])
         self.p._rpc_device_enabled = None
         self.assertFalse(self.p._rpc_device_pref(), 'read back after a restart')
+
+    async def test_device_name_is_automatic_or_typed_and_saved(self):
+        self.p._device_kind_cache = 'steam_machine'
+        self.assertEqual(await self.p.get_rpc_device_info(),
+                         {'kind': 'steam_machine', 'mode': 'auto', 'name': ''})
+        self.assertTrue(await self.p.set_rpc_device_name('custom', '  No   meu PS5 '))
+        self.assertEqual(await self.p.get_rpc_device_info(),
+                         {'kind': 'steam_machine', 'mode': 'custom', 'name': 'No meu PS5'})
+        self.assertFalse(await self.p.set_rpc_device_name('other', 'x'))
+        self.assertFalse(await self.p.set_rpc_device_name('custom', None))
+        self.assertTrue(await self.p.set_rpc_device_name('custom', 'x' * 100))
+        self.assertEqual(len(self.p._rpc_device_name), 64)
+        await self.p.set_rpc_device_name('custom', 'No meu PS5')
+        await self.p.set_rpc_device_enabled(False)
+        with open(self.p._RPC_CFG, encoding='utf-8') as f:
+            cfg = json.load(f)
+        self.assertEqual((cfg['device_mode'], cfg['device_name']), ('custom', 'No meu PS5'),
+                         'the other switches keep the typed name')
+        self.p._rpc_device_mode = self.p._rpc_device_name = self.p._rpc_device_enabled = None
+        self.assertEqual((await self.p.get_rpc_device_info())['name'], 'No meu PS5', 'read back after a restart')
+        with open(self.p._RPC_CFG, 'w', encoding='utf-8') as f:
+            json.dump({'device_mode': 'weird', 'device_name': 42}, f)
+        self.p._rpc_device_mode = self.p._rpc_device_name = None
+        self.assertEqual(await self.p.get_rpc_device_info(), {'kind': 'steam_machine', 'mode': 'auto', 'name': '42'})
+
+    def test_device_kind_reads_the_hardware(self):
+        import builtins
+        real_open = builtins.open
+        for dmi, want in (({'sys_vendor': 'Valve', 'product_name': 'Jupiter'}, 'steam_deck'),
+                          ({'sys_vendor': 'Valve', 'product_name': 'Galileo\n'}, 'steam_deck'),
+                          ({'board_vendor': 'Valve', 'product_name': 'Galileo'}, 'steam_deck'),
+                          ({'sys_vendor': 'Sony Interactive Entertainment', 'product_name': 'PS5'}, 'steam_machine'),
+                          ({}, 'steam_machine')):
+            def fake_open(path, *a, **k):
+                name = str(path).rsplit('/', 1)[-1]
+                if str(path).startswith('/sys/class/dmi/id/'):
+                    if name not in dmi:
+                        raise OSError(name)
+                    import io
+                    return io.StringIO(dmi[name])
+                return real_open(path, *a, **k)
+            builtins.open = fake_open
+            try:
+                self.p._device_kind_cache = None
+                self.assertEqual(self.p._device_kind(), want, dmi)
+            finally:
+                builtins.open = real_open
 
     async def test_status_alone_still_works(self):
         await self.p.set_rpc('Forza Horizon 6')

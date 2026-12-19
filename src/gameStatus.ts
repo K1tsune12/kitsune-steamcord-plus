@@ -96,11 +96,43 @@ export function readGameStatus(): string {
   }
 }
 
+// Plus: what the backend found about this device, and the user's choice for it.
+export type DeviceInfo = { kind: string; mode: "auto" | "custom"; name: string };
+let deviceInfo: DeviceInfo | null = null;
+
+export function getDeviceInfo(): DeviceInfo | null {
+  return deviceInfo;
+}
+
+export function setDeviceInfo(info: DeviceInfo) {
+  deviceInfo = info;
+  syncGameStatus();
+}
+
+export function loadDeviceInfo() {
+  call<[], DeviceInfo>("get_rpc_device_info")
+    .then((info) => { if (info && typeof info.kind === "string") setDeviceInfo(info); })
+    .catch(() => {});
+}
+
+// The automatic text for a device kind ("On Steam Deck", "On Steam Machine").
+export function autoDeviceText(kind: string | undefined, steamDevice?: number): string {
+  if (kind === "steam_deck") return t("rpc_on_steam_deck");
+  if (kind === "steam_machine") return t("rpc_on_steam_machine");
+  // Windows, or the backend has not answered yet: trust Steam's own device type.
+  return steamDevice === DEVICE_STEAM_DECK ? t("rpc_on_steam_deck") : "";
+}
+
+export function deviceText(info: DeviceInfo | null, steamDevice?: number): string {
+  if (info?.mode === "custom" && info.name.trim()) return info.name.trim();
+  return autoDeviceText(info?.kind, steamDevice);
+}
+
 export function readDevice(): string {
   try {
     const persona = g_FriendsUIApp?.FriendStore?.self?.m_persona;
     if (!persona?.m_unGamePlayedAppID) return "";
-    return Number(persona.m_eGamingDeviceType) === DEVICE_STEAM_DECK ? t("rpc_on_steam_deck") : "";
+    return deviceText(deviceInfo, Number(persona.m_eGamingDeviceType));
   } catch {
     return "";
   }
@@ -132,6 +164,7 @@ export function startGameStatus() {
   // picks up a language change made in Steamcord's settings.
   pollTimer = setInterval(() => syncGameStatus(), GAME_STATUS_POLL_MS);
   syncGameStatus(true);
+  loadDeviceInfo();
 }
 
 export function stopGameStatus() {

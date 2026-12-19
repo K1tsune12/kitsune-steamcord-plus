@@ -1,6 +1,6 @@
 {
   "name": "kitsune-steamcord-plus",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "type": "module",
   "description": "Discord in Steam Gaming Mode — voice chat, DMs, QR login",
   "scripts": {

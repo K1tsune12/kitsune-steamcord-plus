@@ -2186,6 +2186,11 @@ class Plugin:
     # Plus: the device the game runs on ("On Steam Deck"), the activity's third line.
     _rpc_device = ""
     _rpc_device_enabled = None
+    # Plus: "auto" names the device from its hardware, "custom" shows
+    # _rpc_device_name as typed. Each device keeps its own choice.
+    _rpc_device_mode = None
+    _rpc_device_name = None
+    _device_kind_cache = None
 
     @classmethod
     def _rpc_cfg(cls):
@@ -2207,6 +2212,11 @@ class Plugin:
             cls._rpc_status_enabled = bool(cfg.get("show_status", True))
         if cls._rpc_device_enabled is None:
             cls._rpc_device_enabled = bool(cfg.get("show_device", True))
+        if cls._rpc_device_mode is None:
+            mode = cfg.get("device_mode")
+            cls._rpc_device_mode = mode if mode in ("auto", "custom") else "auto"
+        if cls._rpc_device_name is None:
+            cls._rpc_device_name = " ".join(str(cfg.get("device_name", "") or "").split())[:64]
         return cfg
 
     @classmethod
@@ -2221,7 +2231,9 @@ class Plugin:
                       "detect_launcher_games": cls._rpc_detect_pref(),
                       "override": cls._rpc_override_pref(),
                       "show_status": cls._rpc_status_pref(),
-                      "show_device": cls._rpc_device_pref()}, f)
+                      "show_device": cls._rpc_device_pref(),
+                      "device_mode": cls._rpc_device_mode,
+                      "device_name": cls._rpc_device_name}, f)
         except Exception as e:
             logger.warning(f"save rpc cfg failed: {e!r}")
 
@@ -2263,6 +2275,44 @@ class Plugin:
         cls._rpc_cfg_save()
         if cls._rpc_game and cls._rpc_pref():
             await cls._rpc_status_push()
+        return True
+
+    @classmethod
+    def _device_kind(cls):
+        """What this device is, for the automatic device line: "steam_deck" on
+        Valve's handhelds (DMI), "pc" on Windows, "steam_machine" anywhere else
+        (a PS5 running Bazzite, a living room PC in Game Mode)."""
+        if cls._device_kind_cache is None:
+            kind = "pc" if host.WINDOWS else "steam_machine"
+            if not host.WINDOWS:
+                def dmi(name):
+                    try:
+                        with open(f"/sys/class/dmi/id/{name}", encoding="utf-8", errors="replace") as f:
+                            return f.read().strip().lower()
+                    except OSError:
+                        return ""
+                vendor = dmi("sys_vendor") or dmi("board_vendor")
+                if vendor.startswith("valve") and dmi("product_name") in ("jupiter", "galileo"):
+                    kind = "steam_deck"
+            cls._device_kind_cache = kind
+        return cls._device_kind_cache
+
+    @classmethod
+    async def get_rpc_device_info(cls):
+        if cls._rpc_device_mode is None or cls._rpc_device_name is None:
+            cls._rpc_cfg()
+        return {"kind": cls._device_kind(), "mode": cls._rpc_device_mode,
+                "name": cls._rpc_device_name}
+
+    @classmethod
+    async def set_rpc_device_name(cls, mode, name=""):
+        """Plus: automatic device line, or the name typed for this device."""
+        if mode not in ("auto", "custom") or not isinstance(name, str):
+            return False
+        cls._rpc_cfg()
+        cls._rpc_device_mode = mode
+        cls._rpc_device_name = " ".join(name.split())[:64]
+        cls._rpc_cfg_save()
         return True
 
     @classmethod
