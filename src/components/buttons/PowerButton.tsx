@@ -17,7 +17,7 @@ async function turnOff() {
   } catch { }
 }
 
-function askTurnOff() {
+export function askTurnOff() {
   showModal(<ConfirmModal
     strTitle={t("discord_runtime_title")}
     strDescription={t("discord_runtime_confirm")}

@@ -18,7 +18,7 @@ import { NavEntryPositionPreferences,
   useQuickAccessVisible,
 } from "@decky/ui";
 import { Component, Suspense, useState, useEffect, useRef } from "react";
-import { FaDiscord } from "react-icons/fa";
+import { FaDiscord, FaPowerOff } from "react-icons/fa";
 import {
   IcBell, IcCameraVideo, IcCheckCircle, IcChevronDown, IcChat, IcController, IcGear, IcGithub,
   IcEnvelope, IcHeadphones, IcHome, IcInfo, IcJoystick, IcLogout, IcMic, IcPhone,
@@ -66,7 +66,7 @@ import {
 import { MuteButton } from "./components/buttons/MuteButton";
 import { DeafenButton } from "./components/buttons/DeafenButton";
 import { DisconnectButton } from "./components/buttons/DisconnectButton";
-import { PowerButton } from "./components/buttons/PowerButton";
+import { PowerButton, askTurnOff } from "./components/buttons/PowerButton";
 import {
   initVoiceShortcut, disposeVoiceShortcut, setShortcutCfg, captureBinding, cancelCapture,
   reloadShortcutCfg, refreshShortcutCfg,
@@ -628,6 +628,8 @@ const UserStatusButton = ({ me, onExpand }: { me: any; onExpand?: () => void }) 
       </BtnTab>
       <HeaderIconBtn onClick={openConversationShortcuts} label={t("conversations_title")}><IcEnvelope /></HeaderIconBtn>
       {onExpand && <HeaderIconBtn onClick={onExpand} label={t("open_discord_full")}><DiscordWindowIcon size={px(24)} /></HeaderIconBtn>}
+      {/* Plus: turning Discord off stays one press away, at the end of this row. */}
+      <HeaderIconBtn onClick={askTurnOff} label={t("discord_runtime_off")}><FaPowerOff size={px(17)} /></HeaderIconBtn>
       </Focusable>
       {open && (
         <Focusable
@@ -1603,11 +1605,7 @@ const ContentBody = () => {
           // Pseudo en haut → changement de statut à portée. Micro et casque ne sont
           // là qu'en appel, dans sa carte : ils prenaient la place des amis (#146).
           <Panel gap={8}>
-            {/* Plus: the power button stays one press away, next to the status. */}
-            <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ flex: 1, minWidth: 0 }}><UserStatusButton me={state?.me} onExpand={() => openExpanded()} /></div>
-              <PowerButton />
-            </Focusable>
+            <UserStatusButton me={state?.me} onExpand={() => openExpanded()} />
             <NowPlayingRow />
           </Panel>
         )}

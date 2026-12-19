@@ -22,7 +22,7 @@ Brings in Steamcord 1.49.10 to 1.56.0, checked on the new Steam client (December
 
 ### Plus
 - Everything Plus keeps working in the new layout: custom overlay position, server nicknames, language picker, pt-BR, the game status and device lines in the Discord activity.
-- The power button moved next to your status at the top of the Quick Access menu, so turning Discord off is still one press away. It is also in the call card of the expanded view.
+- The power button moved to the end of the row with your name and status at the top of the Quick Access menu, so turning Discord off is still one press away. It is also in the call card of the expanded view.
 - The status sync still waits for a logged-in Discord before it sends anything.
 
 ## 1.6.0 - 2026-12-13
