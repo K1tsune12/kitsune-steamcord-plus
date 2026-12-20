@@ -2655,8 +2655,18 @@ export default definePlugin(() => {
   // onActivate on these entries): the route opens the expanded view and goes back.
   routerHook.addRoute("/discord", DiscordRouteOpener);
 
+  // Plus: Steam may name the running app only once its window shows up, after
+  // the lifetime notice (a slow Proton or Unity start on a PS5 running Bazzite).
+  // A light check every few seconds catches that change too.
+  let lastRunningId: number | null = null;
+  const runningWatch = setInterval(() => {
+    const id = Number((Router.MainRunningApp as any)?.appid ?? 0) || null;
+    if (id !== lastRunningId) setPlaying();
+  }, 5000);
+
   const setPlaying = () => {
     const app = Router.MainRunningApp;
+    lastRunningId = Number((app as any)?.appid ?? 0) || null;
     // .catch : pendant une re-init Vesktop (bascule Bureau↔gamemode) le backend
     // rejette (discord_reconnecting) → sans catch, rejet non géré dans le QAM.
     call("set_rpc", app !== undefined ? app?.display_name : null)
@@ -2711,6 +2721,7 @@ export default definePlugin(() => {
       removeEventListener("state", onStateForStreamer);
       disposeVoiceShortcut();
       try { appLifetimeUnregister(); } catch (error) { }
+      clearInterval(runningWatch);
       // Plus: RegisterForSettingsChanges returns an object with unregister(),
       // not a function; calling it threw and leaked one callback per reload.
       try {
