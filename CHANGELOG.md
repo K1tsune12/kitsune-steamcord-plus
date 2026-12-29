@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.7.2 - 2026-12-29
 
 - Starting before Discord is up no longer writes an error to the Decky log.
+- Build tools updated past their security advisories. None of them ship in the plugin.
 
 ## 1.7.1 - 2026-12-19
 
