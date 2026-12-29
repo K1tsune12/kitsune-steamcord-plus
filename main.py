@@ -2650,7 +2650,15 @@ class Plugin:
 
     @classmethod
     async def get_discord_status(cls):
-        return await cls.evt_handler.api._store_access_request("$get_status")
+        try:
+            return await cls.evt_handler.api._store_access_request("$get_status")
+        except Exception as e:
+            # Plus: the panel asks once at startup, before Discord is up, and
+            # again as soon as it is ready, so "not yet" is not an error here
+            # (it used to log a traceback on every boot).
+            if "discord_reconnecting" in str(e):
+                return None
+            raise
 
     @classmethod
     async def get_conversation_shortcuts(cls):

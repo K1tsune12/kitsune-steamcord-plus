@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Starting before Discord is up no longer writes an error to the Decky log.
+
 ## 1.7.1 - 2026-12-19
 
 Brings in Steamcord 1.49.10 to 1.56.0, checked on the new Steam client (December 2026) with Decky 4.0.0, and names the device you play on. Replaces 1.7.0, released the same day.
