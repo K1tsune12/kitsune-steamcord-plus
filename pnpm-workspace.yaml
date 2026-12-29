@@ -1,0 +1,9 @@
+minimumReleaseAgeStrict: true
+overrides:
+  "brace-expansion@1": ^1.1.21
+  "glob@10": ^15.0.17
+  "baseline-browser-mapping@2": ^2.11.0
+  "browserslist@4": ^4.28.7
+  "fast-uri@3": ^3.1.9
+  "picomatch@2": ^2.3.2
+  "terser@5": ^5.51.3
